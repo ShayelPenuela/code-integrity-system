@@ -22,35 +22,21 @@ def extract_tokens(source_code): # Defines a function to clean the source code a
     # Returns the final list of normalized tokens
     return lowercase_tokens 
 
-def generate_ngrams(tokens, n=3): # Defines a function to group tokens into sequences of length 'n' (trigrams by default)
-    # Initializes an empty list to store the generated n-grams
+def generate_ngrams(tokens, ngram_size=5): # Redefined function to accept ngram_size, defaulting to 5 instead of 3
+    # Initializes an empty list to store the generated token sequences
     ngrams = [] 
-    # Iterates through the list of tokens, stopping early enough to form a complete sequence of length 'n'
-    for i in range(len(tokens) - n + 1): 
-        # Slices the token list from the current index 'i' to 'i+n'
-        sequence = tokens[i:i+n] 
-        # Joins the sliced tokens into a single space-separated string
+    # Iterates through the token list, stopping so it doesn't go out of bounds based on the custom size
+    for i in range(len(tokens) - ngram_size + 1): 
+        # Slices the list to grab a sequence of tokens exactly matching the ngram_size
+        sequence = tokens[i:i+ngram_size] 
+        # Joins the sequence of tokens into a single space-separated string for easy hashing/comparison
         ngram_string = " ".join(sequence) 
-        # Appends the resulting string to the ngrams list
+        # Appends the resulting n-gram string to our master list
         ngrams.append(ngram_string) 
-    # Converts the list of n-grams into a mathematical set to remove duplicates and enable set operations
+    # Converts the list to a mathematical set to remove duplicates and prepare for intersection math
     return set(ngrams) 
 
-def calculate_similarity_index(set_a, set_b): # Defines a function to calculate the Jaccard similarity between two sets
-    # Checks if both sets are empty to avoid division by zero errors
-    if not set_a and not set_b: 
-        # Returns 0.0 similarity if neither file contained any usable tokens
-        return 0.0 
-    # Calculates the mathematical intersection (shared n-grams) between the two sets
-    intersection = set_a.intersection(set_b) 
-    # Calculates the mathematical union (total unique n-grams) of both sets combined
-    union = set_a.union(set_b) 
-    # Divides the number of shared n-grams by the total number of unique n-grams
-    similarity = len(intersection) / len(union) 
-    # Returns the final similarity index as a float between 0.0 and 1.0
-    return similarity 
-
-def compare_against_zip(target_file_path, zip_repository_path): # Defines the main engine function to compare a file against a zip
+def compare_against_zip(target_file_path, zip_repository_path, ngram_size=5): # Added ngram_size as an argument to the main engine function
     # Reads the target file from the local file system in read-only mode
     with open(target_file_path, 'r', encoding='utf-8') as f: 
         # Reads the entire content of the target file into a string variable
@@ -58,8 +44,8 @@ def compare_against_zip(target_file_path, zip_repository_path): # Defines the ma
         
     # Extracts the raw tokens from the target file's source code
     target_tokens = extract_tokens(target_content) 
-    # Generates a set of n-grams from the target file's tokens for comparison
-    target_ngrams = generate_ngrams(target_tokens) 
+    # Generates n-grams from the target tokens, explicitly passing our custom ngram_size down
+    target_ngrams = generate_ngrams(target_tokens, ngram_size) 
     
     # Initializes an empty list to store the final similarity results
     results = [] 
@@ -77,22 +63,37 @@ def compare_against_zip(target_file_path, zip_repository_path): # Defines the ma
                     
                 # Extracts the raw tokens from the archived file's source code
                 archived_tokens = extract_tokens(archived_content) 
-                # Generates a set of n-grams from the archived file's tokens
-                archived_ngrams = generate_ngrams(archived_tokens) 
+                # Generates n-grams for the archived file, explicitly passing the custom ngram_size down
+                archived_ngrams = generate_ngrams(archived_tokens, ngram_size) 
                 
-                # Calculates the similarity index between the target file and the current archived file
+                # Calculates the mathematical Jaccard similarity index between the two n-gram sets
                 sim_index = calculate_similarity_index(target_ngrams, archived_ngrams) 
                 
-                # Generates an anonymous identifier for the archived file to comply with confidentiality rules
+                # Generates an anonymous identifier to maintain confidentiality regulations
                 anon_id = anonymize_identifier(archived_filename) 
                 
                 # Appends a dictionary containing the anonymous ID and the similarity score to the results list
                 results.append({'anonymized_id': anon_id, 'similarity_index': sim_index}) 
                 
-    # Sorts the final results list in descending order based on the similarity index (highest matches first)
+    # Sorts the final results list in descending order based on the similarity index
     results.sort(key=lambda x: x['similarity_index'], reverse=True) 
-    # Returns the sorted list of similarity analyses
-    return results 
+    # Returns the final, sorted list of similarity analyses
+    return results
+
+def calculate_similarity_index(set_a, set_b): # Defines a function to calculate the Jaccard similarity between two sets
+    # Checks if both sets are empty to avoid division by zero errors
+    if not set_a and not set_b: 
+        # Returns 0.0 similarity if neither file contained any usable tokens
+        return 0.0 
+    # Calculates the mathematical intersection (shared n-grams) between the two sets
+    intersection = set_a.intersection(set_b) 
+    # Calculates the mathematical union (total unique n-grams) of both sets combined
+    union = set_a.union(set_b) 
+    # Divides the number of shared n-grams by the total number of unique n-grams
+    similarity = len(intersection) / len(union) 
+    # Returns the final similarity index as a float between 0.0 and 1.0
+    return similarity 
+
 
 # Example usage block (guarded to only run if the script is executed directly)
 if __name__ == "__main__": 
