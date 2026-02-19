@@ -21,8 +21,8 @@ def run_test(): # Defines the main function to execute the engine test
     # Prints a message indicating the engine is starting its analysis
     print(f"Comparing '{target_file}' against '{repo_zip}'...") # Outputs status to the user
     
-    # Calls the compare_against_zip function from our engine.py file and stores the returned list
-    results = engine.compare_against_zip(target_file, repo_zip) # Executes the core comparison logic
+    # Calls the engine, overriding the default behavior to strictly use 5-token sequences
+    results = engine.compare_against_zip(target_file, repo_zip, ngram_size=5)
     
     # Prints a header for the final output
     print("\n--- Final Analysis Results ---") # Outputs a visual separator
