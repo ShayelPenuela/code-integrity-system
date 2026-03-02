@@ -8,8 +8,10 @@ app = Flask(__name__)
 
 @app.route("/")
 def home():
-    conn = get_connection()
+    with get_connection() as conn:
+        pass
     return "Database connection successful"
+    
 
 
 if __name__ == "__main__":
