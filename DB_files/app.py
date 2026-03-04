@@ -18,8 +18,8 @@ def test_db():
 
     try:
         cursor.execute(
-            "INSERT INTO [dbo].[Teacher] (id, email, password_hash) VALUES (?, ?, ?)",
-            ("2" "teacher2232@example.com", "hash2422")
+            "INSERT INTO [dbo].[Teacher] (email, password_hash) VALUES (?, ?)",
+            ("teacher10@example.com", "hash10")
         )
         conn.commit()
         return {"message": "Query succeeded"}
