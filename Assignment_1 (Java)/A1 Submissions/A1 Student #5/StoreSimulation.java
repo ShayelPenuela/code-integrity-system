@@ -1,3 +1,4 @@
+//100% Similarity score compared to original
 import java.util.Random;
 
 class TicketSystem {

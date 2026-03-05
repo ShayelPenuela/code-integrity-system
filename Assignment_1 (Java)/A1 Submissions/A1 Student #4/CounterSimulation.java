@@ -1,9 +1,6 @@
+//70% similarity compared to original
 import java.util.Random;
 
-/**
- * High similarity: Maintains the exact logic flow of 
- * the original 'TakeANumber' monitor class.
- */
 class QueueManager {
     private int ticketCount = 1;
     private int currentServing = 1;
