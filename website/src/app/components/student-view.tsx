@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Upload, LogOut, FileText } from 'lucide-react';
+import { Upload, LogOut, FileText, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { HelpButton } from './help-button';
+import { mockUploadStudentAssignment } from '../utils/file-upload';
 
 interface StudentViewProps {
   onSignOut: () => void;
@@ -13,17 +14,66 @@ export function StudentView({ onSignOut }: StudentViewProps) {
   const [lastName, setLastName] = useState('');
   const [studentNumber, setStudentNumber] = useState('');
   const [assignmentCode, setAssignmentCode] = useState('');
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadStatus, setUploadStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [uploadMessage, setUploadMessage] = useState('');
 
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     if (event.target.files && event.target.files[0]) {
       setSelectedFile(event.target.files[0]);
+      setUploadStatus('idle');
+      setUploadMessage('');
     }
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (selectedFile && firstName && lastName && studentNumber && assignmentCode) {
-      setSubmittedFiles([...submittedFiles, selectedFile.name]);
-      setSelectedFile(null);
+      setIsUploading(true);
+      setUploadProgress(0);
+      setUploadStatus('idle');
+      setUploadMessage('');
+
+      try {
+        // Use the mock upload function (replace with uploadStudentAssignment for production)
+        const result = await mockUploadStudentAssignment(
+          {
+            file: selectedFile,
+            firstName,
+            lastName,
+            studentNumber,
+            assignmentCode,
+          },
+          (progress) => {
+            setUploadProgress(progress);
+          }
+        );
+
+        if (result.success) {
+          setUploadStatus('success');
+          setUploadMessage(result.message);
+          setSubmittedFiles([...submittedFiles, selectedFile.name]);
+          
+          // Reset form
+          setSelectedFile(null);
+          setFirstName('');
+          setLastName('');
+          setStudentNumber('');
+          setAssignmentCode('');
+          
+          // Reset file input
+          const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+          if (fileInput) fileInput.value = '';
+        } else {
+          setUploadStatus('error');
+          setUploadMessage(result.message);
+        }
+      } catch (error) {
+        setUploadStatus('error');
+        setUploadMessage(error instanceof Error ? error.message : 'Upload failed');
+      } finally {
+        setIsUploading(false);
+      }
     }
   };
 
@@ -123,10 +173,44 @@ export function StudentView({ onSignOut }: StudentViewProps) {
               </div>
             </div>
 
+            {/* Upload Status */}
+            {isUploading && (
+              <div className="mb-6">
+                <div className="flex items-center gap-2">
+                  <Loader2 size={18} className="animate-spin text-[#cc0000]" />
+                  <p className="text-[#1a1a1a]">Uploading...</p>
+                </div>
+                <div className="w-full bg-gray-200 rounded-full h-2.5 mt-2">
+                  <div
+                    className="bg-[#cc0000] h-2.5 rounded-full"
+                    style={{ width: `${uploadProgress}%` }}
+                  ></div>
+                </div>
+              </div>
+            )}
+
+            {uploadStatus === 'success' && (
+              <div className="mb-6">
+                <div className="flex items-center gap-2">
+                  <CheckCircle size={18} className="text-[#00cc00]" />
+                  <p className="text-[#1a1a1a]">{uploadMessage}</p>
+                </div>
+              </div>
+            )}
+
+            {uploadStatus === 'error' && (
+              <div className="mb-6">
+                <div className="flex items-center gap-2">
+                  <AlertCircle size={18} className="text-[#cc0000]" />
+                  <p className="text-[#1a1a1a]">{uploadMessage}</p>
+                </div>
+              </div>
+            )}
+
             {/* Submit Button */}
             <button
               onClick={handleSubmit}
-              disabled={!selectedFile || !firstName || !lastName || !studentNumber || !assignmentCode}
+              disabled={!selectedFile || !firstName || !lastName || !studentNumber || !assignmentCode || isUploading}
               className="w-full bg-[#cc0000] text-[#fffdde] py-3 rounded-lg font-semibold
                 hover:bg-[#dd1111] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
