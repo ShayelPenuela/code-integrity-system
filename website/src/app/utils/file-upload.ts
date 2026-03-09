@@ -108,7 +108,7 @@ export async function uploadStudentAssignment(
       // Examples:
       // - Local development: 'http://localhost:3000/api/upload'
       // - Production: 'https://your-domain.com/api/upload'
-      const uploadEndpoint = 'YOUR_BACKEND_URL/api/upload';
+      const uploadEndpoint = "https://unliquescent-helen-snowier.ngrok-free.dev/upload";
 
       // Open connection
       xhr.open('POST', uploadEndpoint, true);
@@ -150,10 +150,10 @@ export async function uploadStudentAssignmentFetch(
     formData.append('submissionTime', new Date().toISOString());
 
     // IMPORTANT: Replace with your actual backend endpoint
-    const uploadEndpoint = 'YOUR_BACKEND_URL/api/upload';
+    const uploadEndpoint = "https://unliquescent-helen-snowier.ngrok-free.dev/upload";
 
     const response = await fetch(uploadEndpoint, {
-      method: 'POST',
+      method: "POST",
       body: formData,
       // DO NOT set Content-Type header - browser sets it automatically with boundary
       // headers: {
@@ -204,7 +204,7 @@ export async function mockUploadStudentAssignment(
   // Simulate successful response
   return {
     success: true,
-    message: 'Assignment uploaded successfully (mock)',
+    message: 'Assignmensdsdsdsdst uploaded successfully (mock)',
     data: {
       submissionId: `SUB-${Date.now()}`,
       fileName: submissionData.file.name,

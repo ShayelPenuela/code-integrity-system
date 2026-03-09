@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Upload, LogOut, FileText, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { HelpButton } from './help-button';
-import { mockUploadStudentAssignment } from '../utils/file-upload';
+import { mockUploadStudentAssignment, uploadStudentAssignment } from '../utils/file-upload';
 
 interface StudentViewProps {
   onSignOut: () => void;
@@ -36,7 +36,7 @@ export function StudentView({ onSignOut }: StudentViewProps) {
 
       try {
         // Use the mock upload function (replace with uploadStudentAssignment for production)
-        const result = await mockUploadStudentAssignment(
+        const result = await uploadStudentAssignment(
           {
             file: selectedFile,
             firstName,
