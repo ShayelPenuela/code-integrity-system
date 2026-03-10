@@ -7,9 +7,10 @@ interface CodeEditorProps {
   onFileDrop?: (fileName: string) => void;
   editorId?: string;
   assignmentDropdown?: React.ReactNode;
+  readOnly?: boolean;
 }
 
-export function CodeEditor({ fileName, initialContent = '', onFileDrop, editorId, assignmentDropdown }: CodeEditorProps) {
+export function CodeEditor({ fileName, initialContent = '', onFileDrop, editorId, assignmentDropdown, readOnly = false }: CodeEditorProps) {
   const [content, setContent] = useState(initialContent);
 
   const [{ isOver }, drop] = useDrop(
@@ -135,6 +136,7 @@ export default function Calculator() {
           value={content}
           onChange={(e) => setContent(e.target.value)}
           spellCheck={false}
+          readOnly={readOnly}
         />
       </div>
       

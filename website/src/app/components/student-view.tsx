@@ -80,7 +80,7 @@ export function StudentView({ onSignOut }: StudentViewProps) {
   return (
     <div className="size-full bg-[#cc0000] flex flex-col relative">
       {/* Header */}
-      <div className="bg-[#dd1111] px-6 py-4 flex items-center justify-between border-b border-[#ee2222]">
+      <div className="bg-[#6D0808] px-6 py-4 flex items-center justify-between border-b border-[#ee2222]">
         <h1 className="text-2xl font-bold text-[#fffdde]">Student Portal</h1>
         <button
           onClick={onSignOut}

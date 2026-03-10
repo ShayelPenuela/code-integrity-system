@@ -37,6 +37,7 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment }: CodeC
               <Panel defaultSize={50} minSize={30}>
                 <CodeEditor 
                   fileName={selectedFile1}
+                  readOnly={true}
                   assignmentDropdown={
                     <select
                       value={assignment1}
@@ -62,6 +63,7 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment }: CodeC
               <Panel defaultSize={50} minSize={30}>
                 <CodeEditor 
                   fileName={selectedFile2}
+                  readOnly={true}
                   assignmentDropdown={
                     <select
                       value={assignment2}
