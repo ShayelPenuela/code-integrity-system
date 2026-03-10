@@ -1,57 +1,93 @@
-import zipfile # Imports the zipfile library to allow the script to create the required repository archive
-import os # Imports the os library to handle file paths and the deletion of the zip file after the test
-import engine # Imports the custom comparison engine we created previously (must be saved as engine.py)
+import os # Imports the os module, allowing the script to handle file paths and file deletion
+import zipfile # Imports the zipfile module to create the repository archive required by the engine
+import engine # Imports your custom engine.py script so we can access its comparison logic
 
+def generate_sample_files(): # Defines a function to create temporary sample code files for the test run
+    # Creates a dictionary where keys are the dummy filenames and values are the raw source code
+    samples = { 
+        # A basic Java file to act as our baseline
+        'student_A.java': "public class MathUtils {\n public int add(int a, int b) {\n return a + b;\n }\n}", 
+        # A Java file highly similar to student_A (only variable names changed)
+        'student_B.java': "public class MathUtils {\n public int add(int x, int y) {\n return x + y;\n }\n}", 
+        # A Java file partially similar to student_A (different method, but similar structure)
+        'student_C.java': "public class MathUtils {\n public int multiply(int a, int b) {\n return a * b;\n }\n}", 
+        # A completely different C++ file to test language handling and ensure a 0% match
+        'student_D.cpp': "#include <iostream>\n int main() {\n std::cout << \"Hello\";\n return 0;\n }" 
+    } 
+    
+    # Iterates through the dictionary's key-value pairs to physically create the files
+    for filename, content in samples.items(): 
+        # Opens each file in write mode ('w'), creating it if it doesn't exist
+        with open(filename, 'w') as f: 
+            # Writes the sample code string into the newly created file
+            f.write(content) 
+            
+    # Returns a list containing just the filenames (keys) so we know what to zip later
+    return list(samples.keys()) 
 
-#Github test - Shay
+def build_repository(file_list, zip_name="test_submissions.zip"): # Defines a function to bundle the test files
+    # Opens a new zip archive file in write mode ('w')
+    with zipfile.ZipFile(zip_name, 'w') as zipf: 
+        # Iterates through the provided list of filenames
+        for file in file_list: 
+            # Writes each individual file into the zip archive
+            zipf.write(file) 
+    # Returns the name of the created zip file for reference
+    return zip_name 
 
-def prepare_repository(): # Defines a function to bundle our sample files into a zip archive
-    # Opens a new zip archive named repository.zip in write mode ('w')
-    with zipfile.ZipFile('repository.zip', 'w') as zipf: # Creates a context manager for the zip file
-        # Writes the similar Java file into the zip archive
-        zipf.write('repo_match.java') # Adds repo_match.java to the zip
-        # Writes the completely different C++ file into the zip archive
-        zipf.write('repo_different.cpp') # Adds repo_different.cpp to the zip
-    # Prints a confirmation message to the console
-    print("Created repository.zip containing past submissions.") # Outputs status to the user
+def cleanup_samples(file_list): # Defines a function to delete the temporary sample files after the test
+    # Iterates through the list of generated sample filenames
+    for file in file_list: 
+        # Checks if the file actually exists on the disk to prevent crash errors
+        if os.path.exists(file): 
+            # Uses the os module to delete the file, keeping the directory clean
+            os.remove(file) 
 
-def run_test(): # Defines the main function to execute the engine test
-    # Defines a string variable holding the name of the target file we want to check
-    target_file = 'target_submission.java' # Assigns the target filename
-    # Defines a string variable holding the name of the zip repository
-    repo_zip = 'repository.zip' # Assigns the repository filename
+def run_demo(): # Defines the main function that orchestrates the entire test sequence
     
-    # Prints a message indicating the engine is starting its analysis
-    print(f"Comparing '{target_file}' against '{repo_zip}'...") # Outputs status to the user
+    # =========================================================================================
+    # ADD YOUR OWN FILES HERE:
+    # To test your own real assignments instead of the auto-generated ones:
+    # 1. Place your .java, .cpp, or .c files in the same folder as this script.
+    # 2. Comment out the 'files_to_test = generate_sample_files()' line below.
+    # 3. Uncomment the line below and add your exact filenames to the list.
+    #
+    #files_to_test = ['Bakery.java', 'ModernBakery.java', 'ReactiveBakery.java', 'CounterSimulation.java', 'StoreSimulation.java']
+    # =========================================================================================
     
-    # Calls the engine, overriding the default behavior to strictly use 5-token sequences
-    results = engine.compare_against_zip(target_file, repo_zip, ngram_size=5)
+    # Generates the fake sample files and stores their names in a list (Comment this out if using your own files)
+    #files_to_test = generate_sample_files() 
     
-    # Prints a header for the final output
-    print("\n--- Final Analysis Results ---") # Outputs a visual separator
+    # Defines the name for the repository zip file we are about to create
+    repo_filename = "test_submissions.zip" 
+    # Defines the exact name for the output text report that the engine will generate
+    report_filename = "final_similarity_report.txt" 
     
-    # Initiates a loop to iterate through every dictionary in the results list
-    for result in results: # Loops through each analyzed file's result
-        # Extracts the anonymized identifier from the current result dictionary
-        anon_id = result['anonymized_id'] # Gets the hash string
-        # Extracts the similarity index (a float) from the current result dictionary
-        sim_score = result['similarity_index'] # Gets the float score
-        # Prints the anonymized ID and the similarity score formatted to two decimal places
-        print(f"ID: {anon_id} | Similarity: {sim_score:.2f}") # Outputs the formatted result row
+    # Prints a status message to the console to let the user know what is happening
+    print(f"Bundling {len(files_to_test)} files into {repo_filename}...") 
+    
+    # Calls the build function to zip the specified files into the repository archive
+    build_repository(files_to_test, repo_filename) 
+    
+    # Prints a status message indicating the main engine comparison is starting
+    print("Running the N-to-N batch comparison engine...") 
+    
+    # Calls the batch comparison function from engine.py, passing the zip file and the desired text report name
+    engine.compare_all_in_zip(repo_filename, report_filename) 
+    
+    # Prints a status message indicating the analysis successfully finished
+    print(f"Analysis complete! Reading results directly from {report_filename}:\n") 
+    
+    # Opens the newly generated text report in read mode ('r') so we can display it instantly
+    with open(report_filename, 'r') as report: 
+        # Reads the entire content of the text file and prints it to the console
+        print(report.read()) 
         
-def cleanup(): # Defines a function to remove the zip file created for the test
-    # Checks if the repository.zip file exists in the current directory
-    if os.path.exists('repository.zip'): # Validates the file path
-        # Deletes the repository.zip file using the os library
-        os.remove('repository.zip') # Removes the file from the disk
-        # Prints a confirmation message that the cleanup was successful
-        print("\nCleaned up repository.zip file.") # Outputs status to the user
+    # Calls the cleanup function to delete the raw .java and .cpp sample files from the disk
+    cleanup_samples(files_to_test) 
+    # (Note: We intentionally do NOT delete the .zip or the .txt report, so you can inspect them manually after the script finishes)
 
-# The standard Python boilerplate to ensure the script only runs when executed directly
-if __name__ == "__main__": # Checks the execution context
-    # Calls the function to create the zip file
-    prepare_repository() # Executes the preparation phase
-    # Calls the function to run the engine and print results
-    run_test() # Executes the testing phase
-    # Calls the function to delete the zip file
-    cleanup() # Executes the cleanup phase
+# Standard Python boilerplate to ensure the script only executes if run directly (not if imported)
+if __name__ == "__main__": 
+    # Calls the main demo sequence
+    run_demo()
