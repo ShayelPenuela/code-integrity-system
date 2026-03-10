@@ -1,5 +1,5 @@
 from werkzeug.utils import secure_filename
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from db import get_connection
 from dotenv import load_dotenv
@@ -7,7 +7,7 @@ import os
 
 
 load_dotenv()
-app = Flask(__name__)
+app = Flask(__name__,static_folder="dist",static_url_path="")
 CORS(app)
 
 
@@ -16,7 +16,7 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 @app.route("/")
 def home():
-    return "Backend is running"
+    return send_from_directory(app.static_folder, "index.html")
 
 
 @app.route("/test-db")
@@ -41,15 +41,18 @@ def upload_file():
         return jsonify({"error": "No file uploaded"}), 400
 
     file = request.files["file"]
-    filename = secure_filename(file.filename)
 
-    file_path = os.path.join(UPLOAD_FOLDER, filename)
-    file.save(file_path)
+    if file.filename == "":
+        return jsonify({"error": "Empty filename"}), 400
+
+    filename = secure_filename(file.filename)
+    file.save(os.path.join(UPLOAD_FOLDER, filename))
 
     return jsonify({
         "message": "File uploaded successfully",
         "filename": filename
     })
+
 
 
 if __name__ == "__main__":
