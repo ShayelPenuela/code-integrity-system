@@ -1,3 +1,0 @@
-CloudSA53a4a21d
-
-DB_CONNECTION_STRING=DRIVER={ODBC Driver 18 for SQL Server};SERVER=tcp:comp-engine-server.database.windows.net,1433;DATABASE=comp_engine_db;UID=CloudSA53a4a21d;PWD=UniBrock54321$;Encrypt=yes;TrustServerCertificate=no;
