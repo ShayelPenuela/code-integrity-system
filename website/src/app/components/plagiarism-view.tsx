@@ -87,7 +87,7 @@ export function PlagiarismView({ selectedCourse, selectedAssignment }: Plagiaris
             <select
               value={currentYearAssignment}
               onChange={(e) => setCurrentYearAssignment(e.target.value)}
-              className="w-full px-4 py-3 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000] text-lg"
+              className="w-full px-4 py-3 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000] text-lg bg-[#fffdde] text-[#1a1a1a]"
             >
               {currentYearAssignments.map((assignment) => (
                 <option key={assignment.id} value={assignment.id}>
