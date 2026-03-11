@@ -1,0 +1,116 @@
+--- Detailed Similarity & Academic Integrity Report ---
+Total files analyzed: 5
+Total comparisons made: 10
+
+File [CounterSimulation.java] vs File [StoreSimulation.java] -> Overall Similarity: 6.80%
+    -> High Similarity Lines Flagged (>80% match):
+       Line 2 in [CounterSimulation.java] matches Line 2 in [StoreSimulation.java] (100.00%)
+       Line 6 in [CounterSimulation.java] matches Line 6 in [StoreSimulation.java] (100.00%)
+       Line 41 in [CounterSimulation.java] matches Line 42 in [StoreSimulation.java] (100.00%)
+       Line 41 in [CounterSimulation.java] matches Line 64 in [StoreSimulation.java] (100.00%)
+       Line 61 in [CounterSimulation.java] matches Line 42 in [StoreSimulation.java] (100.00%)
+       Line 61 in [CounterSimulation.java] matches Line 64 in [StoreSimulation.java] (100.00%)
+       Line 74 in [CounterSimulation.java] matches Line 49 in [StoreSimulation.java] (100.00%)
+       Line 74 in [CounterSimulation.java] matches Line 77 in [StoreSimulation.java] (100.00%)
+       Line 74 in [CounterSimulation.java] matches Line 101 in [StoreSimulation.java] (100.00%)
+       Line 82 in [CounterSimulation.java] matches Line 85 in [StoreSimulation.java] (100.00%)
+       Line 93 in [CounterSimulation.java] matches Line 98 in [StoreSimulation.java] (100.00%)
+       Line 96 in [CounterSimulation.java] matches Line 49 in [StoreSimulation.java] (100.00%)
+       Line 96 in [CounterSimulation.java] matches Line 77 in [StoreSimulation.java] (100.00%)
+       Line 96 in [CounterSimulation.java] matches Line 101 in [StoreSimulation.java] (100.00%)
+
+File [Bakery.java] vs File [StoreSimulation.java] -> Overall Similarity: 6.22%
+    -> High Similarity Lines Flagged (>80% match):
+       Line 1 in [Bakery.java] matches Line 2 in [StoreSimulation.java] (100.00%)
+       Line 10 in [Bakery.java] matches Line 11 in [StoreSimulation.java] (100.00%)
+       Line 41 in [Bakery.java] matches Line 42 in [StoreSimulation.java] (100.00%)
+       Line 41 in [Bakery.java] matches Line 64 in [StoreSimulation.java] (100.00%)
+       Line 48 in [Bakery.java] matches Line 49 in [StoreSimulation.java] (100.00%)
+       Line 48 in [Bakery.java] matches Line 77 in [StoreSimulation.java] (100.00%)
+       Line 48 in [Bakery.java] matches Line 101 in [StoreSimulation.java] (100.00%)
+       Line 63 in [Bakery.java] matches Line 42 in [StoreSimulation.java] (100.00%)
+       Line 63 in [Bakery.java] matches Line 64 in [StoreSimulation.java] (100.00%)
+       Line 74 in [Bakery.java] matches Line 75 in [StoreSimulation.java] (100.00%)
+       Line 76 in [Bakery.java] matches Line 49 in [StoreSimulation.java] (100.00%)
+       Line 76 in [Bakery.java] matches Line 77 in [StoreSimulation.java] (100.00%)
+       Line 76 in [Bakery.java] matches Line 101 in [StoreSimulation.java] (100.00%)
+       Line 84 in [Bakery.java] matches Line 85 in [StoreSimulation.java] (100.00%)
+       Line 97 in [Bakery.java] matches Line 98 in [StoreSimulation.java] (100.00%)
+       Line 100 in [Bakery.java] matches Line 49 in [StoreSimulation.java] (100.00%)
+       Line 100 in [Bakery.java] matches Line 77 in [StoreSimulation.java] (100.00%)
+       Line 100 in [Bakery.java] matches Line 101 in [StoreSimulation.java] (100.00%)
+
+File [Bakery.java] vs File [CounterSimulation.java] -> Overall Similarity: 3.66%
+    -> High Similarity Lines Flagged (>80% match):
+       Line 1 in [Bakery.java] matches Line 2 in [CounterSimulation.java] (100.00%)
+       Line 41 in [Bakery.java] matches Line 41 in [CounterSimulation.java] (100.00%)
+       Line 41 in [Bakery.java] matches Line 61 in [CounterSimulation.java] (100.00%)
+       Line 48 in [Bakery.java] matches Line 74 in [CounterSimulation.java] (100.00%)
+       Line 48 in [Bakery.java] matches Line 96 in [CounterSimulation.java] (100.00%)
+       Line 63 in [Bakery.java] matches Line 41 in [CounterSimulation.java] (100.00%)
+       Line 63 in [Bakery.java] matches Line 61 in [CounterSimulation.java] (100.00%)
+       Line 76 in [Bakery.java] matches Line 74 in [CounterSimulation.java] (100.00%)
+       Line 76 in [Bakery.java] matches Line 96 in [CounterSimulation.java] (100.00%)
+       Line 84 in [Bakery.java] matches Line 82 in [CounterSimulation.java] (100.00%)
+       Line 97 in [Bakery.java] matches Line 93 in [CounterSimulation.java] (100.00%)
+       Line 100 in [Bakery.java] matches Line 74 in [CounterSimulation.java] (100.00%)
+       Line 100 in [Bakery.java] matches Line 96 in [CounterSimulation.java] (100.00%)
+
+File [Bakery.java] vs File [ModernBakery.java] -> Overall Similarity: 1.71%
+    -> High Similarity Lines Flagged (>80% match):
+       Line 48 in [Bakery.java] matches Line 36 in [ModernBakery.java] (100.00%)
+       Line 48 in [Bakery.java] matches Line 57 in [ModernBakery.java] (100.00%)
+       Line 76 in [Bakery.java] matches Line 36 in [ModernBakery.java] (100.00%)
+       Line 76 in [Bakery.java] matches Line 57 in [ModernBakery.java] (100.00%)
+       Line 84 in [Bakery.java] matches Line 16 in [ModernBakery.java] (100.00%)
+       Line 90 in [Bakery.java] matches Line 42 in [ModernBakery.java] (100.00%)
+       Line 97 in [Bakery.java] matches Line 53 in [ModernBakery.java] (100.00%)
+       Line 100 in [Bakery.java] matches Line 36 in [ModernBakery.java] (100.00%)
+       Line 100 in [Bakery.java] matches Line 57 in [ModernBakery.java] (100.00%)
+
+File [ModernBakery.java] vs File [ReactiveBakery.java] -> Overall Similarity: 1.12%
+    -> High Similarity Lines Flagged (>80% match):
+       Line 16 in [ModernBakery.java] matches Line 10 in [ReactiveBakery.java] (100.00%)
+       Line 36 in [ModernBakery.java] matches Line 43 in [ReactiveBakery.java] (100.00%)
+       Line 57 in [ModernBakery.java] matches Line 43 in [ReactiveBakery.java] (100.00%)
+
+File [CounterSimulation.java] vs File [ModernBakery.java] -> Overall Similarity: 0.85%
+    -> High Similarity Lines Flagged (>80% match):
+       Line 74 in [CounterSimulation.java] matches Line 36 in [ModernBakery.java] (100.00%)
+       Line 74 in [CounterSimulation.java] matches Line 57 in [ModernBakery.java] (100.00%)
+       Line 82 in [CounterSimulation.java] matches Line 16 in [ModernBakery.java] (100.00%)
+       Line 93 in [CounterSimulation.java] matches Line 53 in [ModernBakery.java] (100.00%)
+       Line 96 in [CounterSimulation.java] matches Line 36 in [ModernBakery.java] (100.00%)
+       Line 96 in [CounterSimulation.java] matches Line 57 in [ModernBakery.java] (100.00%)
+
+File [ModernBakery.java] vs File [StoreSimulation.java] -> Overall Similarity: 0.85%
+    -> High Similarity Lines Flagged (>80% match):
+       Line 16 in [ModernBakery.java] matches Line 85 in [StoreSimulation.java] (100.00%)
+       Line 36 in [ModernBakery.java] matches Line 49 in [StoreSimulation.java] (100.00%)
+       Line 36 in [ModernBakery.java] matches Line 77 in [StoreSimulation.java] (100.00%)
+       Line 36 in [ModernBakery.java] matches Line 101 in [StoreSimulation.java] (100.00%)
+       Line 53 in [ModernBakery.java] matches Line 98 in [StoreSimulation.java] (100.00%)
+       Line 57 in [ModernBakery.java] matches Line 49 in [StoreSimulation.java] (100.00%)
+       Line 57 in [ModernBakery.java] matches Line 77 in [StoreSimulation.java] (100.00%)
+       Line 57 in [ModernBakery.java] matches Line 101 in [StoreSimulation.java] (100.00%)
+
+File [CounterSimulation.java] vs File [ReactiveBakery.java] -> Overall Similarity: 0.60%
+    -> High Similarity Lines Flagged (>80% match):
+       Line 74 in [CounterSimulation.java] matches Line 43 in [ReactiveBakery.java] (100.00%)
+       Line 82 in [CounterSimulation.java] matches Line 10 in [ReactiveBakery.java] (100.00%)
+       Line 96 in [CounterSimulation.java] matches Line 43 in [ReactiveBakery.java] (100.00%)
+
+File [ReactiveBakery.java] vs File [StoreSimulation.java] -> Overall Similarity: 0.59%
+    -> High Similarity Lines Flagged (>80% match):
+       Line 10 in [ReactiveBakery.java] matches Line 85 in [StoreSimulation.java] (100.00%)
+       Line 43 in [ReactiveBakery.java] matches Line 49 in [StoreSimulation.java] (100.00%)
+       Line 43 in [ReactiveBakery.java] matches Line 77 in [StoreSimulation.java] (100.00%)
+       Line 43 in [ReactiveBakery.java] matches Line 101 in [StoreSimulation.java] (100.00%)
+
+File [Bakery.java] vs File [ReactiveBakery.java] -> Overall Similarity: 0.59%
+    -> High Similarity Lines Flagged (>80% match):
+       Line 48 in [Bakery.java] matches Line 43 in [ReactiveBakery.java] (100.00%)
+       Line 76 in [Bakery.java] matches Line 43 in [ReactiveBakery.java] (100.00%)
+       Line 84 in [Bakery.java] matches Line 10 in [ReactiveBakery.java] (100.00%)
+       Line 100 in [Bakery.java] matches Line 43 in [ReactiveBakery.java] (100.00%)
+

@@ -61,9 +61,9 @@ export function PlagiarismView({ selectedCourse, selectedAssignment }: Plagiaris
     setTimeout(() => {
       setIsRunning(false);
       if (sendEmail) {
-        alert('Plagiarism comparison completed! An email has been sent to you with the results.');
+        alert('Plagiarism comparison completed! An email has been sent to you with the results. Check the Code Comparison Explorer to see plagiarism indicators next to each file.');
       } else {
-        alert('Plagiarism comparison completed!');
+        alert('Plagiarism comparison completed! Check the Code Comparison Explorer to see plagiarism indicators next to each file.');
       }
     }, 3000);
   };

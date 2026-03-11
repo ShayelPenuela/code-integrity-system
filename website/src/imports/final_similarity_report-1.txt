@@ -1,0 +1,14 @@
+--- All-to-All File Comparison Results ---
+Total files analyzed: 5
+Total comparisons made: 10
+
+File [aefccb77bd5783f02431d32945a81396] vs File [6a63136d109548cb99bba98303d4fab6] -> Similarity: 6.80%
+File [0b22534644f2cc0bd2281bd824dfe297] vs File [6a63136d109548cb99bba98303d4fab6] -> Similarity: 6.22%
+File [0b22534644f2cc0bd2281bd824dfe297] vs File [aefccb77bd5783f02431d32945a81396] -> Similarity: 3.66%
+File [0b22534644f2cc0bd2281bd824dfe297] vs File [80d857223ec3a458a1bf9829e51f9029] -> Similarity: 1.71%
+File [80d857223ec3a458a1bf9829e51f9029] vs File [2f8101aaee8e8e89399c0b0c2457c882] -> Similarity: 1.12%
+File [80d857223ec3a458a1bf9829e51f9029] vs File [aefccb77bd5783f02431d32945a81396] -> Similarity: 0.85%
+File [80d857223ec3a458a1bf9829e51f9029] vs File [6a63136d109548cb99bba98303d4fab6] -> Similarity: 0.85%
+File [2f8101aaee8e8e89399c0b0c2457c882] vs File [aefccb77bd5783f02431d32945a81396] -> Similarity: 0.60%
+File [2f8101aaee8e8e89399c0b0c2457c882] vs File [6a63136d109548cb99bba98303d4fab6] -> Similarity: 0.59%
+File [0b22534644f2cc0bd2281bd824dfe297] vs File [2f8101aaee8e8e89399c0b0c2457c882] -> Similarity: 0.59%

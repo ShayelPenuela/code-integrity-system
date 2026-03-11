@@ -146,7 +146,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
                       type="text"
                       value={formData.firstName}
                       onChange={(e) => handleChange('firstName', e.target.value)}
-                      className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors"
+                      className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors bg-[#fffdde] text-[#1a1a1a]"
                       placeholder="John"
                     />
                   </div>
@@ -162,7 +162,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
                       type="text"
                       value={formData.lastName}
                       onChange={(e) => handleChange('lastName', e.target.value)}
-                      className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors"
+                      className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors bg-[#fffdde] text-[#1a1a1a]"
                       placeholder="Doe"
                     />
                   </div>
@@ -181,7 +181,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
                     type="email"
                     value={formData.email}
                     onChange={(e) => handleChange('email', e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors"
+                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors bg-[#fffdde] text-[#1a1a1a]"
                     placeholder="your.email@example.com"
                   />
                 </div>
@@ -200,7 +200,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
                     type="email"
                     value={formData.schoolEmail}
                     onChange={(e) => handleChange('schoolEmail', e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors"
+                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors bg-[#fffdde] text-[#1a1a1a]"
                     placeholder="teacher@school.edu"
                   />
                 </div>
@@ -219,7 +219,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
                     type="text"
                     value={formData.school}
                     onChange={(e) => handleChange('school', e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors"
+                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors bg-[#fffdde] text-[#1a1a1a]"
                     placeholder="University Name"
                   />
                 </div>
@@ -237,7 +237,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
                     type="text"
                     value={formData.department}
                     onChange={(e) => handleChange('department', e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors"
+                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors bg-[#fffdde] text-[#1a1a1a]"
                     placeholder="Computer Science"
                   />
                 </div>
@@ -255,8 +255,8 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
                     type="password"
                     value={formData.password}
                     onChange={(e) => handleChange('password', e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors"
-                    placeholder="At least 8 characters"
+                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors bg-[#fffdde] text-[#1a1a1a]"
+                    placeholder="Create a secure password"
                   />
                 </div>
               </div>
@@ -272,8 +272,8 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
                     type="password"
                     value={formData.confirmPassword}
                     onChange={(e) => handleChange('confirmPassword', e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors"
-                    placeholder="Re-enter password"
+                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors bg-[#fffdde] text-[#1a1a1a]"
+                    placeholder="Confirm your password"
                   />
                 </div>
               </div>

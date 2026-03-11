@@ -71,7 +71,7 @@ export function TeacherSignIn({ onBack, onSignIn, onCreateAccount }: TeacherSign
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors"
+                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors bg-[#fffdde] text-[#1a1a1a]"
                     placeholder="teacher@school.edu"
                   />
                 </div>
@@ -89,7 +89,7 @@ export function TeacherSignIn({ onBack, onSignIn, onCreateAccount }: TeacherSign
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors"
+                    className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors bg-[#fffdde] text-[#1a1a1a]"
                     placeholder="Enter your password"
                   />
                 </div>
