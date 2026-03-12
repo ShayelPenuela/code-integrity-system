@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useDrop } from 'react-dnd';
+import { getAssignmentContent } from '../utils/assignment-files';
 
 interface CodeEditorProps {
   fileName: string;
@@ -7,10 +8,120 @@ interface CodeEditorProps {
   onFileDrop?: (fileName: string) => void;
   editorId?: string;
   assignmentDropdown?: React.ReactNode;
+  readOnly?: boolean;
+  otherFileName?: string; // For plagiarism detection
+  highlightedLines?: number[]; // Lines to highlight from other editor
+  onLineClick?: (lineNumber: number) => void; // When a plagiarized line is clicked
+  plagiarizedLines?: number[]; // Lines that are plagiarized in this file
 }
 
-export function CodeEditor({ fileName, initialContent = '', onFileDrop, editorId, assignmentDropdown }: CodeEditorProps) {
-  const [content, setContent] = useState(initialContent);
+// Move this function outside the component to avoid initialization issues
+const getDefaultContent = (fileName: string) => {
+  // Extract student number and assignment number from file name
+  // Format: "Student X - Assignment Y.zip"
+  const studentMatch = fileName.match(/Student (\d+)/);
+  const assignmentMatch = fileName.match(/Assignment (\d+)/);
+  
+  const studentNum = studentMatch ? studentMatch[1] : '1';
+  const assignmentNum = assignmentMatch ? assignmentMatch[1] : '1';
+
+  // Generate different content based on student number
+  const contentVariations = [
+    `import { useState } from 'react';
+
+export default function Calculator() {
+  const [value, setValue] = useState(0);
+  
+  const add = () => setValue(value + 1);
+  const subtract = () => setValue(value - 1);
+  const reset = () => setValue(0);
+  
+  return <div>Calculator Value: {value}</div>;
+}`,
+    `import { useState } from 'react';
+
+export default function Calculator() {
+  const [num, setNum] = useState(0);
+  
+  function increment() { setNum(num + 1); }
+  function decrement() { setNum(num - 1); }
+  function clear() { setNum(0); }
+  
+  return <div>Current: {num}</div>;
+}`,
+    `import { useState } from 'react';
+
+export default function Calculator() {
+  const [result, setResult] = useState(0);
+  
+  return (
+    <div>
+      <p>Result: {result}</p>
+      <button onClick={() => setResult(result + 1)}>Add</button>
+      <button onClick={() => setResult(result - 1)}>Subtract</button>
+    </div>
+  );
+}`,
+    `import { useState } from 'react';
+
+export default function Calculator() {
+  const [count, setCount] = useState(0);
+  
+  const handleAdd = () => setCount(count + 1);
+  const handleSubtract = () => setCount(count - 1);
+  const handleReset = () => setCount(0);
+  
+  return <div>Total: {count}</div>;
+}`,
+    `import { useState } from 'react';
+
+export default function Calculator() {
+  const [value, setValue] = useState(0);
+  
+  return (
+    <div>
+      <h1>Value: {value}</h1>
+      <button onClick={() => setValue(v => v + 1)}>Plus</button>
+      <button onClick={() => setValue(v => v - 1)}>Minus</button>
+      <button onClick={() => setValue(0)}>Clear</button>
+    </div>
+  );
+}`,
+  ];
+
+  const contentIndex = (parseInt(studentNum) - 1) % contentVariations.length;
+  
+  return `// ${fileName}\n// Student ${studentNum} - Assignment ${assignmentNum}\n\n${contentVariations[contentIndex]}`;
+};
+
+export function CodeEditor({ 
+  fileName, 
+  initialContent = '', 
+  onFileDrop, 
+  editorId, 
+  assignmentDropdown, 
+  readOnly = false,
+  otherFileName,
+  highlightedLines = [],
+  onLineClick,
+  plagiarizedLines = []
+}: CodeEditorProps) {
+  // Get the actual content for the file or use default
+  const actualContent = getAssignmentContent(fileName);
+  const [content, setContent] = useState(actualContent !== `// File not found: ${fileName}` ? actualContent : initialContent);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  // Update content when fileName changes
+  const [currentFileName, setCurrentFileName] = useState(fileName);
+  if (currentFileName !== fileName) {
+    setCurrentFileName(fileName);
+    const newContent = getAssignmentContent(fileName);
+    if (newContent !== `// File not found: ${fileName}`) {
+      setContent(newContent);
+    } else {
+      setContent(getDefaultContent(fileName));
+    }
+  }
 
   const [{ isOver }, drop] = useDrop(
     () => ({
@@ -27,91 +138,24 @@ export function CodeEditor({ fileName, initialContent = '', onFileDrop, editorId
     [onFileDrop]
   );
 
-  const getDefaultContent = (fileName: string) => {
-    // Extract student number and assignment number from file name
-    // Format: "Student X - Assignment Y.zip"
-    const studentMatch = fileName.match(/Student (\d+)/);
-    const assignmentMatch = fileName.match(/Assignment (\d+)/);
-    
-    const studentNum = studentMatch ? studentMatch[1] : '1';
-    const assignmentNum = assignmentMatch ? assignmentMatch[1] : '1';
+  // Auto-scroll to highlighted lines
+  useEffect(() => {
+    if (highlightedLines.length > 0 && scrollContainerRef.current) {
+      const firstHighlightedLine = Math.min(...highlightedLines);
+      const lineElement = scrollContainerRef.current.querySelector(`[data-line="${firstHighlightedLine}"]`);
+      if (lineElement) {
+        lineElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  }, [highlightedLines]);
 
-    // Generate different content based on student number
-    const contentVariations = [
-      `import { useState } from 'react';
-
-export default function Calculator() {
-  const [value, setValue] = useState(0);
-  
-  const add = () => setValue(value + 1);
-  const subtract = () => setValue(value - 1);
-  const reset = () => setValue(0);
-  
-  return <div>Calculator Value: {value}</div>;
-}`,
-      `import { useState } from 'react';
-
-export default function Calculator() {
-  const [num, setNum] = useState(0);
-  
-  function increment() { setNum(num + 1); }
-  function decrement() { setNum(num - 1); }
-  function clear() { setNum(0); }
-  
-  return <div>Current: {num}</div>;
-}`,
-      `import { useState } from 'react';
-
-export default function Calculator() {
-  const [result, setResult] = useState(0);
-  
-  return (
-    <div>
-      <p>Result: {result}</p>
-      <button onClick={() => setResult(result + 1)}>Add</button>
-      <button onClick={() => setResult(result - 1)}>Subtract</button>
-    </div>
-  );
-}`,
-      `import { useState } from 'react';
-
-export default function Calculator() {
-  const [count, setCount] = useState(0);
-  
-  const handleAdd = () => setCount(count + 1);
-  const handleSubtract = () => setCount(count - 1);
-  const handleReset = () => setCount(0);
-  
-  return <div>Total: {count}</div>;
-}`,
-      `import { useState } from 'react';
-
-export default function Calculator() {
-  const [value, setValue] = useState(0);
-  
-  return (
-    <div>
-      <h1>Value: {value}</h1>
-      <button onClick={() => setValue(v => v + 1)}>Plus</button>
-      <button onClick={() => setValue(v => v - 1)}>Minus</button>
-      <button onClick={() => setValue(0)}>Clear</button>
-    </div>
-  );
-}`,
-    ];
-
-    const contentIndex = (parseInt(studentNum) - 1) % contentVariations.length;
-    
-    return `// ${fileName}\n// Student ${studentNum} - Assignment ${assignmentNum}\n\n${contentVariations[contentIndex]}`;
-  };
-
-  const defaultContent = getDefaultContent(fileName);
+  const lines = content.split('\n');
 
   return (
     <div className="h-full flex flex-col bg-[#fffdde]" ref={drop}>
       {/* Tab */}
       <div 
-        className="flex items-center bg-[#ee2222] border-b border-[#dd1111]"
+        className="flex items-center bg-[#ee2222] border-b border-[#dd1111] flex-shrink-0"
         style={{
           backgroundColor: isOver ? '#ff4444' : '#ee2222',
           transition: 'background-color 0.2s',
@@ -119,32 +163,84 @@ export default function Calculator() {
       >
         <div className="px-4 py-2 text-sm bg-[#dd1111] border-r border-[#cc0000]">
           {assignmentDropdown || (
-            <span className="text-[#fffdde]">{fileName}</span>
+            <span className="text-[#fffdde]">{fileName || 'No file selected'}</span>
           )}
         </div>
       </div>
 
       {/* Editor */}
-      <div className="flex-1 overflow-auto">
-        <textarea
-          className="w-full h-full bg-[#fffdde] text-[#cc0000] p-4 font-mono text-sm resize-none outline-none"
-          style={{ 
-            lineHeight: '1.6',
-            tabSize: 2,
-          }}
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          spellCheck={false}
-        />
+      <div className="flex-1 overflow-auto min-h-0">
+        {fileName ? (
+          <div 
+            ref={scrollContainerRef}
+            className="w-full h-full bg-[#fffdde]"
+          >
+            <div className="font-mono text-sm">
+              {lines.map((line, index) => {
+                const lineNumber = index + 1;
+                const isPlagiarized = plagiarizedLines.includes(lineNumber);
+                const isHighlighted = highlightedLines.includes(lineNumber);
+                
+                return (
+                  <div
+                    key={index}
+                    data-line={lineNumber}
+                    className={`flex hover:bg-[#f0edce] transition-colors ${
+                      isPlagiarized ? 'cursor-pointer' : ''
+                    } ${
+                      isHighlighted ? 'bg-yellow-200 hover:bg-yellow-300' : ''
+                    } ${
+                      isPlagiarized && !isHighlighted ? 'bg-red-50' : ''
+                    }`}
+                    onClick={() => {
+                      if (isPlagiarized && onLineClick) {
+                        onLineClick(lineNumber);
+                      }
+                    }}
+                    style={{ lineHeight: '1.6' }}
+                  >
+                    {/* Line number */}
+                    <div 
+                      className={`flex-shrink-0 w-12 px-2 text-right select-none border-r ${
+                        isPlagiarized 
+                          ? 'bg-red-100 text-red-700 border-red-300' 
+                          : isHighlighted
+                          ? 'bg-yellow-100 text-yellow-700 border-yellow-300'
+                          : 'bg-[#f0edce] text-[#1a1a1a]/50 border-[#e0ddbe]'
+                      }`}
+                    >
+                      {lineNumber}
+                    </div>
+                    {/* Line content */}
+                    <div className="flex-1 px-4 py-0">
+                      <pre className="text-[#1a1a1a] m-0 whitespace-pre-wrap break-all">
+                        {line || ' '}
+                      </pre>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="w-full h-full flex items-center justify-center">
+            <p className="text-[#1a1a1a]/50 text-lg italic">No file selected</p>
+          </div>
+        )}
       </div>
       
       {/* Status bar */}
-      <div className="flex items-center justify-between px-4 py-1 bg-[#ee2222] text-[#fffdde] text-xs">
+      <div className="flex items-center justify-between px-4 py-1 bg-[#ee2222] text-[#fffdde] text-xs flex-shrink-0">
         <div className="flex items-center gap-4">
-          <span>Ln 1, Col 1</span>
+          <span>Lines: {lines.length}</span>
           <span>UTF-8</span>
+          {plagiarizedLines.length > 0 && (
+            <span className="bg-red-700 px-2 py-0.5 rounded">
+              {plagiarizedLines.length} plagiarized {plagiarizedLines.length === 1 ? 'line' : 'lines'}
+            </span>
+          )}
         </div>
-        <span>{content.length} characters</span>
+        <span>{fileName ? content.length : 0} characters</span>
       </div>
     </div>
   );

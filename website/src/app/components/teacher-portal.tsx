@@ -31,7 +31,7 @@ export function TeacherPortal({ onSignOut }: TeacherPortalProps) {
   return (
     <div className="size-full bg-[#cc0000] flex flex-col">
       {/* Header */}
-      <div className="bg-[#dd1111] px-6 py-4 border-b border-[#ee2222]">
+      <div className="bg-[#6D0808] px-6 py-4 border-b border-[#ee2222]">
         <div className="flex items-center justify-between mb-4">
           <h1 className="text-2xl font-bold text-[#fffdde]">Teacher Portal</h1>
           <button

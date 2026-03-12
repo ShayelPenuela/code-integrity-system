@@ -1,5 +1,6 @@
 import { Save, Users, Calendar, BookOpen } from 'lucide-react';
 import { HelpButton } from './help-button';
+import { useState, useEffect } from 'react';
 
 interface ClassSettingsProps {
   selectedCourse: string;
@@ -22,6 +23,16 @@ export function ClassSettings({ selectedCourse }: ClassSettingsProps) {
   };
 
   const info = courseInfo[selectedCourse as keyof typeof courseInfo];
+
+  // Controlled form state that updates when course changes
+  const [courseName, setCourseName] = useState(info.name);
+  const [semester, setSemester] = useState(info.semester);
+
+  // Update form fields when selectedCourse changes
+  useEffect(() => {
+    setCourseName(info.name);
+    setSemester(info.semester);
+  }, [selectedCourse, info.name, info.semester]);
 
   return (
     <div className="size-full bg-[#cc0000] p-6 overflow-auto relative">
@@ -74,8 +85,9 @@ export function ClassSettings({ selectedCourse }: ClassSettingsProps) {
               </label>
               <input
                 type="text"
-                defaultValue={info.name}
-                className="w-full px-4 py-2 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000]"
+                value={courseName}
+                onChange={(e) => setCourseName(e.target.value)}
+                className="w-full px-4 py-2 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000] bg-[#fffdde] text-[#1a1a1a]"
               />
             </div>
 
@@ -85,8 +97,9 @@ export function ClassSettings({ selectedCourse }: ClassSettingsProps) {
               </label>
               <input
                 type="text"
-                defaultValue={info.semester}
-                className="w-full px-4 py-2 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000]"
+                value={semester}
+                onChange={(e) => setSemester(e.target.value)}
+                className="w-full px-4 py-2 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000] bg-[#fffdde] text-[#1a1a1a]"
               />
             </div>
 

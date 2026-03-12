@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Plus, Copy, Check, ArrowLeft } from 'lucide-react';
 import { HelpButton } from './help-button';
 
@@ -17,44 +17,88 @@ const generateCode = () => {
   return code;
 };
 
+// Initial assignments for CS101
+const CS101_INITIAL_ASSIGNMENTS = [
+  {
+    id: '1',
+    name: 'Assignment 1',
+    code: 'ABC123XYZ789',
+    allowedFiles: ['c', 'cpp'],
+    createdDate: '2026-01-15',
+  },
+  {
+    id: '2',
+    name: 'Assignment 2',
+    code: 'DEF456UVW012',
+    allowedFiles: ['java'],
+    createdDate: '2026-01-22',
+  },
+  {
+    id: '3',
+    name: 'Assignment 3',
+    code: 'GHI789RST345',
+    allowedFiles: ['c', 'cpp', 'java'],
+    createdDate: '2026-01-29',
+  },
+  {
+    id: '4',
+    name: 'Assignment 4',
+    code: 'JKL012MNO678',
+    allowedFiles: ['cpp'],
+    createdDate: '2026-02-05',
+  },
+  {
+    id: '5',
+    name: 'Assignment 5',
+    code: 'PQR345STU901',
+    allowedFiles: ['c', 'java'],
+    createdDate: '2026-02-12',
+  },
+];
+
+// Initial assignments for CS201
+const CS201_INITIAL_ASSIGNMENTS = [
+  {
+    id: '1',
+    name: 'Assignment 1',
+    code: 'ZYX987WVU654',
+    allowedFiles: ['java', 'cpp'],
+    createdDate: '2026-01-20',
+  },
+  {
+    id: '2',
+    name: 'Assignment 2',
+    code: 'TSR321QPO098',
+    allowedFiles: ['cpp'],
+    createdDate: '2026-02-03',
+  },
+  {
+    id: '3',
+    name: 'Assignment 3',
+    code: 'NML765KJI432',
+    allowedFiles: ['java'],
+    createdDate: '2026-02-17',
+  },
+  {
+    id: '4',
+    name: 'Assignment 4',
+    code: 'HGF210EDC987',
+    allowedFiles: ['java', 'cpp'],
+    createdDate: '2026-03-03',
+  },
+];
+
 export function AssignmentsView({ selectedCourse, selectedAssignment }: AssignmentsViewProps) {
-  const [assignments, setAssignments] = useState([
-    {
-      id: '1',
-      name: 'Assignment 1',
-      code: 'ABC123XYZ789',
-      allowedFiles: ['c', 'cpp'],
-      createdDate: '2026-01-15',
-    },
-    {
-      id: '2',
-      name: 'Assignment 2',
-      code: 'DEF456UVW012',
-      allowedFiles: ['java'],
-      createdDate: '2026-01-22',
-    },
-    {
-      id: '3',
-      name: 'Assignment 3',
-      code: 'GHI789RST345',
-      allowedFiles: ['c', 'cpp', 'java'],
-      createdDate: '2026-01-29',
-    },
-    {
-      id: '4',
-      name: 'Assignment 4',
-      code: 'JKL012MNO678',
-      allowedFiles: ['cpp'],
-      createdDate: '2026-02-05',
-    },
-    {
-      id: '5',
-      name: 'Assignment 5',
-      code: 'PQR345STU901',
-      allowedFiles: ['c', 'java'],
-      createdDate: '2026-02-12',
-    },
-  ]);
+  // Use different assignments based on selected course
+  const initialAssignments = selectedCourse === 'CS201' ? CS201_INITIAL_ASSIGNMENTS : CS101_INITIAL_ASSIGNMENTS;
+  
+  const [assignments, setAssignments] = useState(initialAssignments);
+
+  // Update assignments when course changes
+  useEffect(() => {
+    const newAssignments = selectedCourse === 'CS201' ? CS201_INITIAL_ASSIGNMENTS : CS101_INITIAL_ASSIGNMENTS;
+    setAssignments(newAssignments);
+  }, [selectedCourse]);
 
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newAssignmentName, setNewAssignmentName] = useState('');
