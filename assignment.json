@@ -1,0 +1,25 @@
+﻿{
+    "assignment_id":  "A5",
+    "language":  "java",
+    "exclude_files":  [
+
+                      ],
+    "exclude_globs":  [
+
+                      ],
+    "suppress_common_ngrams":  true,
+    "common_ngram_threshold":  0.7,
+    "boilerplate_files":  [
+                              "boilerplate/A5/A5Skeleton.java"
+                          ],
+    "suppress_boilerplate_files":  false,
+    "__comment":  "Configuration used by engine.py and html_report.py. Extra keys are ignored by the engine.",
+    "__fields":  [
+                     "assignment_id: just a label for you",
+                     "language: filters allowed file extensions",
+                     "suppress_common_ngrams: drop cohort-common code fragments",
+                     "common_ngram_threshold: how common an n-gram must be to drop (0-1)",
+                     "boilerplate_files: explicit instructor skeleton files to suppress",
+                     "suppress_boilerplate_files: true to remove explicit skeleton n-grams"
+                 ]
+}
