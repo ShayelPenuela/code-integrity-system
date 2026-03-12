@@ -1,12 +1,24 @@
-import zipfile # Imports the zipfile module to allow reading files directly from a compressed archive
-import re # Imports the regular expression module, essential for stripping comments and identifying tokens
-import itertools # Imports itertools to easily generate all unique pairs of files for comparison
-import os # Imports the OS module to extract the clean filename
-
-def get_real_identifier(filepath): # Defines a function to return the actual filename
-    # Uses os.path.basename to strip away any internal zip folder structure, leaving just the file name itself
-    return os.path.basename(filepath) 
-
+﻿import zipfile # Imports the zipfile module to allow reading files directly from a compressed archive
+import re # Imports the regular expression module, which is essential for stripping comments and identifying tokens
+import hashlib # Imports the hashlib module to generate unique, anonymous identifiers for each file
+import itertools
+import json
+import os
+import fnmatch
+import math
+from collections import Counter
+import tokenizer
+import html
+from pathlib import Path
+import language
+from typing import Set, List
+def anonymize_identifier(filename): # Defines a function that takes a filename and returns an anonymized string
+    # Creates an MD5 hash object
+    hash_object = hashlib.md5() 
+    # Encodes the filename string into bytes and feeds it to the hash object
+    hash_object.update(filename.encode('utf-8')) 
+    # Returns the hexadecimal representation of the hash, ensuring the original name is hidden
+    return hash_object.hexdigest() 
 def extract_tokens(source_code): # Defines a function to clean the source code and extract meaningful tokens
     # Uses regex to find and remove multi-line block comments (/* ... */)
     code_no_block_comments = re.sub(r'/\*.*?\*/', '', source_code, flags=re.DOTALL) 
@@ -18,8 +30,7 @@ def extract_tokens(source_code): # Defines a function to clean the source code a
     lowercase_tokens = [token.lower() for token in tokens] 
     # Returns the final list of normalized tokens
     return lowercase_tokens 
-
-def generate_ngrams(tokens, ngram_size=5): # Defines a function to group tokens into n-grams
+def generate_ngrams(tokens, ngram_size=5): # Defines a function to accept ngram_size, defaulting to 5
     # Initializes an empty list to store the generated token sequences
     ngrams = [] 
     # Iterates through the token list to build sequences
@@ -43,61 +54,105 @@ def calculate_similarity_index(set_a, set_b): # Defines a function to calculate 
     # Divides shared items by total items for the index score
     return len(intersection) / len(union) 
 
-def find_highly_similar_lines(lines_a, lines_b, threshold=0.80): # Defines a new function to compare files line-by-line
-    # Initializes an empty list to hold the tuple data for matching lines
-    line_matches = [] 
-    # Iterates through every line in the first file, keeping track of the line number (i)
-    for i, line_a in enumerate(lines_a): 
-        # Extracts tokens specifically for this single line
-        tokens_a = set(extract_tokens(line_a)) 
-        # Ignores lines with fewer than 3 tokens (like single brackets '}' or simple returns) to reduce noise
-        if len(tokens_a) < 3: continue 
-        
-        # Iterates through every line in the second file, keeping track of the line number (j)
-        for j, line_b in enumerate(lines_b): 
-            # Extracts tokens specifically for this single line
-            tokens_b = set(extract_tokens(line_b)) 
-            # Ignores short, noisy lines
-            if len(tokens_b) < 3: continue 
-            
-            # Calculates the similarity of just these two lines
-            sim = calculate_similarity_index(tokens_a, tokens_b) 
-            
-            # If the similarity between the two lines is strictly greater than our target (80%)
-            if sim > threshold: 
-                # Appends the line numbers (offset by +1 since lists start at 0) and the percentage score
-                line_matches.append((i+1, j+1, sim * 100)) 
-                
-    # Returns the list of all found line matches
-    return line_matches 
 
-def compare_all_in_zip(zip_repository_path, output_text_file, ngram_size=5): # Main batch comparison function
-    # Dictionary to store n-grams and raw lines for each file
+def _load_explicit_boilergrams(base_dir: Path, files: List[str]) -> Set[str]:
+    grams: Set[str] = set()
+    for rel in files:
+        try:
+            p = base_dir / rel
+            if not p.exists():
+                continue
+            b = p.read_bytes()
+            lang = language.detect_language(str(p), b)
+            text = b.decode('utf-8', errors='ignore')
+            pre = tokenizer.preprocess_source(text, lang)
+            toks, _pos = tokenizer.tokenize(pre, lang)
+            grams |= generate_ngrams(toks, 5)
+        except Exception:
+            continue
+    return grams
+def compare_all_in_zip(zip_repository_path, output_text_file, ngram_size=5, use_new_tokenizer=False): # Defines the new batch comparison function
+    # Initializes a dictionary to store the n-grams for each file to avoid processing the same file twice
     file_data = {} 
+    # Load assignment configuration if present
+    config = {}
+    try:
+        cfg_path = os.path.join(os.path.dirname(__file__), 'assignment.json')
+        if os.path.exists(cfg_path):
+            # Use utf-8-sig to tolerate BOM in JSON files authored on Windows
+            with open(cfg_path, 'r', encoding='utf-8-sig') as fh:
+                config = json.load(fh)
+    except Exception:
+        config = {}
+    lang_cfg = (config.get('language') or '').lower()
+    exclude_files = set(config.get('exclude_files', []))
+    exclude_globs = list(config.get('exclude_globs', []))
+    suppress_common = bool(config.get('suppress_common_ngrams', False))
+    common_thresh = float(config.get('common_ngram_threshold', 0.8))
+    explicit_files = list(config.get('boilerplate_files', []))
+    suppress_explicit = bool(config.get('suppress_boilerplate_files', False))
+    allowed_by_lang = {
+        'java': ('.java',),
+        'c': ('.c', '.h'),
+        'cpp': ('.cpp', '.cc', '.cxx', '.hpp', '.hxx', '.hh', '.h'),
+    }
+    default_exts = ('.c', '.cpp', '.java')
+    allowed_exts = allowed_by_lang.get(lang_cfg, default_exts)
+    excluded_count = 0
     
-    # Opens the zip archive
+        # Load explicit boilerplate n-grams (outside the ZIP)
+    base_dir = Path(__file__).parent
+    explicit_grams: Set[str] = set()
+    if suppress_explicit and explicit_files:
+        explicit_grams = _load_explicit_boilergrams(base_dir, explicit_files)
+
+# Opens the provided zip file repository in read-only mode
     with zipfile.ZipFile(zip_repository_path, 'r') as archive: 
-        # Iterates through files in the zip
-        for archived_filename in archive.namelist(): 
-            if archived_filename.endswith(('.c', '.cpp', '.java')): 
-                with archive.open(archived_filename) as archived_file: 
-                    # Reads file content
-                    archived_content = archived_file.read().decode('utf-8', errors='ignore') 
-                    
-                # Extracts overarching tokens and ngrams for the whole file comparison
-                tokens = extract_tokens(archived_content) 
-                ngrams = generate_ngrams(tokens, ngram_size) 
+        # Iterates through every file name contained within the zip archive
+        for archived_filename in archive.namelist():            # Enforce allowed extensions (optionally from assignment.json)
+            if not archived_filename.endswith(allowed_exts):
+                continue
+            # Skip explicit excludes before reading
+            base = os.path.basename(archived_filename)
+            skip = base in exclude_files or any(fnmatch.fnmatch(archived_filename, pat) for pat in exclude_globs)
+            if skip:
+                excluded_count += 1
+                continue
+            # Opens the specific source code file from within the zip archive
+            with archive.open(archived_filename) as archived_file:
+                archived_bytes = archived_file.read()
+                archived_content = archived_bytes.decode('utf-8', errors='ignore')
+            
+            # Extracts the raw tokens from the archived file's source code
+            if use_new_tokenizer:
+                lang = language.detect_language(archived_filename, archived_bytes)
+                pre = tokenizer.preprocess_source(archived_content, lang)
+                tokens, _positions = tokenizer.tokenize(pre, lang)
+            else:
+                tokens = extract_tokens(archived_content)
+            # Generates a set of n-grams from the file's tokens
+            ngrams = generate_ngrams(tokens, ngram_size)
+            # Optionally suppress explicit boilerplate n-grams
+            if suppress_explicit and explicit_grams:
+                ngrams = ngrams - explicit_grams
+            # Generates an anonymous identifier for the file to comply with confidentiality rules
+            anon_id = anonymize_identifier(archived_filename) 
+            
+            # Stores the generated n-gram set in the dictionary using the anonymized ID as the key
+            file_data[anon_id] = ngrams 
+            
                 
-                # Splits the raw content into a list of individual lines for the line-by-line comparison
-                lines = archived_content.splitlines() 
-                
-                # Retrieves the actual filename
-                real_id = get_real_identifier(archived_filename) 
-                
-                # Stores BOTH the ngrams and the list of lines under the real ID
-                file_data[real_id] = {'ngrams': ngrams, 'lines': lines} 
-                
-    # Gets all real file IDs
+    # Optionally suppress cohort-common n-grams as boilerplate
+    if suppress_common and len(file_data) > 1:
+        df = Counter()
+        for _id, grams in file_data.items():
+            for g in grams:
+                df[g] += 1
+        cutoff = math.ceil(len(file_data) * common_thresh)
+        common_set = {g for g, cnt in df.items() if cnt >= cutoff}
+        for _id in list(file_data.keys()):
+            file_data[_id] = file_data[_id] - common_set
+    # Extracts a list of all the anonymized file IDs we just processed and stored
     file_ids = list(file_data.keys()) 
     # List for final results
     results = [] 
@@ -119,22 +174,46 @@ def compare_all_in_zip(zip_repository_path, output_text_file, ngram_size=5): # M
     
     # Writes the detailed output text report
     with open(output_text_file, 'w', encoding='utf-8') as out_file: 
-        out_file.write("--- Detailed Similarity & Academic Integrity Report ---\n") 
+        # Writes a short guide header explaining how to read the report (kept concise)
+        out_file.write(
+            "NOTE: How to read this report\n"
+            "- This file lists pairwise similarity after tokenization and boilerplate suppression (see assignment.json).\n"
+            "- \"Boilerplate suppression\" shows cohort-common removal and its threshold.\n"
+            "- \"Explicit boilerplate files\" shows how many instructor skeleton files were loaded and how many n-grams they contributed.\n"
+            "- File IDs are anonymized MD5 hashes of relative paths.\n\n"
+        )
+        # Writes the main header
+        out_file.write("--- All-to-All File Comparison Results ---\n") 
+        # Writes the total number of files processed to the text file
         out_file.write(f"Total files analyzed: {len(file_ids)}\n") 
-        out_file.write(f"Total comparisons made: {len(results)}\n\n") 
+        # Writes the total number of unique pairwise comparisons made
+        out_file.write(f"Total comparisons made: {len(results)}\n")
+        out_file.write(f"Boilerplate suppression (cohort-common): {'ENABLED' if suppress_common else 'disabled'} (threshold={common_thresh})\n")
+        if suppress_explicit:
+            out_file.write(f"Explicit boilerplate files: {len(explicit_files)} (ngrams={len(explicit_grams)})\n")
+        else:
+            out_file.write("Explicit boilerplate files: disabled\n")
+        out_file.write(f"Excluded by config: {excluded_count}\n\n") 
         
         # Iterates through the sorted results
         for id1, id2, perc, matching_lines in results: 
             # Writes the overall comparison header
             out_file.write(f"File [{id1}] vs File [{id2}] -> Overall Similarity: {perc:.2f}%\n") 
             
-            # If the engine found any lines with >80% similarity between these two files
-            if matching_lines: 
-                out_file.write("    -> High Similarity Lines Flagged (>80% match):\n") 
-                # Loops through the flagged lines
-                for line1, line2, line_perc in matching_lines: 
-                    # Prints the exact line numbers and their specific percentage match
-                    out_file.write(f"       Line {line1} in [{id1}] matches Line {line2} in [{id2}] ({line_perc:.2f}%)\n") 
-            out_file.write("\n") # Adds a blank line for readability between pairs
-            
-    return results
+    # Returns the raw results list to the main program, just in case it is needed for further logic
+    return results 
+# Example usage block (guarded to only run if the script is executed directly)
+if __name__ == "__main__": 
+    # Defines a dummy path for the repository zip file containing all student submissions
+    repository = "all_submissions.zip" 
+    # Defines the filename for the output text report
+    output_report = "comparison_results.txt" 
+    
+    # Prints a placeholder message indicating execution has started
+    print(f"Running engine to compare all files in {repository}...") 
+    # In a real scenario, you would execute the function here:
+    # compare_all_in_zip(repository, output_report)
+    # print(f"Analysis complete. Results saved to {output_report}")
+
+
+

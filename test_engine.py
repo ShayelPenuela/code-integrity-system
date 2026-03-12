@@ -1,6 +1,11 @@
 import os # Imports the os module to handle file paths, directories, and checking for existence
 import zipfile # Imports the zipfile module to create the repository archive required by the engine
 import engine # Imports your custom engine.py script so we can access its comparison logic
+import ast
+from pathlib import Path
+import html_report
+import argparse
+
 
 def get_files_from_uploads(folder_name="Uploads"): # Defines a function to read files from a specific folder
     # Checks if the 'Uploads' folder exists in the current directory
@@ -34,19 +39,52 @@ def build_repository(file_list, zip_name="test_submissions.zip"): # Defines a fu
     # Returns the name of the created zip file for reference
     return zip_name 
 
-def run_demo(): # Defines the main function that orchestrates the entire sequence
-    # Defines the name of the folder we want to pull from
-    upload_dir = "Uploads" 
+def cleanup_samples(file_list): # Defines a function to delete the temporary sample files after the test
+    # Iterates through the list of generated sample filenames
+    for file in file_list: 
+        # Checks if the file actually exists on the disk to prevent crash errors
+        if os.path.exists(file): 
+            # Uses the os module to delete the file, keeping the directory clean
+            os.remove(file) 
+
+def _load_path_list(files_list_path: str):
+    """Load a Python list of relative file paths, allowing '#' comments.
+
+    We strip blank lines and lines that start with '#', then literal_eval the rest.
+    This lets you document your lists without breaking the runner.
+    """
+    text = Path(files_list_path).read_text(encoding='utf-8-sig')
+    lines = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith('#'):
+            continue
+        lines.append(line)
+    filtered = "\n".join(lines)
+    try:
+        data = ast.literal_eval(filtered)
+    except Exception as e:
+        raise ValueError(f"Failed to parse {files_list_path}. Keep it as a Python list of quoted paths. Error: {e}")
+    if not isinstance(data, list):
+        raise ValueError("Files list must evaluate to a Python list of strings.")
+    return data
+
+
+def run_demo(files_list_path='assignment4_files_list.txt', html_out_dir='html_report'): # Defines the main function that orchestrates the entire test sequence
     
-    # Calls our function to get all valid code files from the Uploads folder
-    files_to_test = get_files_from_uploads(upload_dir) 
+    # =========================================================================================
+    # ADD YOUR OWN FILES HERE:
+    # To test your own real assignments instead of the auto-generated ones:
+    # 1. Place your .java, .cpp, or .c files in the same folder as this script.
+    # 2. Comment out the 'files_to_test = generate_sample_files()' line below.
+    # 3. Uncomment the line below and add your exact filenames to the list.
+    #
+    files_to_test = _load_path_list(files_list_path)
+    using_samples = False
+    # =========================================================================================
     
-    # Checks if there are enough files to actually run a comparison
-    if len(files_to_test) < 2: 
-        # Stops the script if there are less than 2 files, as you can't compare a file to nothing
-        print(f"Not enough files in '{upload_dir}' to compare. Please add at least two code files.") 
-        return 
-        
+    # Generates the fake sample files and stores their names in a list (Comment this out if using your own files)
+    #files_to_test = generate_sample_files()
     # Defines the name for the repository zip file we are about to create
     repo_filename = "test_submissions.zip" 
     # Defines the exact name for the output text report that the engine will generate
@@ -62,7 +100,7 @@ def run_demo(): # Defines the main function that orchestrates the entire sequenc
     print("Running the batch comparison engine with line-by-line analysis...") 
     
     # Calls the batch comparison function from engine.py, passing the zip file and the desired text report name
-    engine.compare_all_in_zip(repo_filename, report_filename) 
+    engine.compare_all_in_zip(repo_filename, report_filename, use_new_tokenizer=True) 
     
     # Prints a status message indicating the analysis successfully finished
     print(f"Analysis complete! Reading results directly from {report_filename}:\n") 
@@ -71,10 +109,20 @@ def run_demo(): # Defines the main function that orchestrates the entire sequenc
     with open(report_filename, 'r') as report: 
         # Reads the entire content of the text file and prints it to the console
         print(report.read()) 
+        # Generate HTML side-by-side report
+        print("Generating HTML side-by-side report...")
+        html_index = html_report.generate(files_to_test, out_dir=html_out_dir, top_n=50, min_similarity=0.0)
+        print(f"HTML report saved to {html_index}")
         
-    # Note: We do not clean up the Uploads folder so the user doesn't lose their original files!
+    # Calls the cleanup function to delete the raw .java and .cpp sample files from the disk
+    if using_samples:
+        cleanup_samples(files_to_test)
+    # (Note: We intentionally do NOT delete the .zip or the .txt report, so you can inspect them manually after the script finishes)
 
-# Standard Python boilerplate to ensure the script only executes if run directly
-if __name__ == "__main__": 
-    # Calls the main demo sequence
-    run_demo()
+# Standard Python boilerplate to ensure the script only executes if run directly (not if imported)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="N-to-N similarity demo runner")
+    parser.add_argument("--files-list", default="assignment4_files_list.txt", help="Path to a file containing a Python list of relative source file paths")
+    parser.add_argument("--out-dir", default="html_report", help="Output directory for the HTML side-by-side report")
+    args = parser.parse_args()
+    run_demo(files_list_path=args.files_list, html_out_dir=args.out_dir)
