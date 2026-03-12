@@ -1,4 +1,4 @@
-﻿import zipfile # Imports the zipfile module to allow reading files directly from a compressed archive
+import zipfile # Imports the zipfile module to allow reading files directly from a compressed archive
 import re # Imports the regular expression module, which is essential for stripping comments and identifying tokens
 import hashlib # Imports the hashlib module to generate unique, anonymous identifiers for each file
 import itertools
@@ -20,11 +20,11 @@ def anonymize_identifier(filename): # Defines a function that takes a filename a
     # Returns the hexadecimal representation of the hash, ensuring the original name is hidden
     return hash_object.hexdigest() 
 def extract_tokens(source_code): # Defines a function to clean the source code and extract meaningful tokens
-    # Uses regex to find and remove multi-line block comments (/* ... */)
+    # Uses regex to find and remove multi-line block comments (/* ... */) common in C, C++, and Java
     code_no_block_comments = re.sub(r'/\*.*?\*/', '', source_code, flags=re.DOTALL) 
-    # Uses regex to find and remove single-line comments (// ...)
+    # Uses regex to find and remove single-line comments (// ...) common in the required languages
     code_no_comments = re.sub(r'//.*', '', code_no_block_comments) 
-    # Uses regex to find all alphanumeric sequences (words/variables/keywords), ignoring punctuation
+    # Uses regex to find all alphanumeric sequences (words/variables/keywords), ignoring punctuation and whitespace
     tokens = re.findall(r'\b\w+\b', code_no_comments) 
     # Converts all tokens to lowercase to ensure the comparison is case-insensitive
     lowercase_tokens = [token.lower() for token in tokens] 
@@ -33,26 +33,59 @@ def extract_tokens(source_code): # Defines a function to clean the source code a
 def generate_ngrams(tokens, ngram_size=5): # Defines a function to accept ngram_size, defaulting to 5
     # Initializes an empty list to store the generated token sequences
     ngrams = [] 
-    # Iterates through the token list to build sequences
+    # Iterates through the token list, stopping so it doesn't go out of bounds based on the custom size
     for i in range(len(tokens) - ngram_size + 1): 
-        # Slices the list to grab a sequence of tokens
+        # Slices the list to grab a sequence of tokens exactly matching the ngram_size
         sequence = tokens[i:i+ngram_size] 
-        # Joins the sequence of tokens into a single space-separated string
+        # Joins the sequence of tokens into a single space-separated string for easy hashing/comparison
         ngram_string = " ".join(sequence) 
         # Appends the resulting n-gram string to our master list
         ngrams.append(ngram_string) 
-    # Converts the list to a mathematical set to remove duplicates
-    return set(ngrams) 
-
-def calculate_similarity_index(set_a, set_b): # Defines a function to calculate the Jaccard similarity
+    # Converts the list to a mathematical set to remove duplicates and prepare for intersection math
+    return set(ngrams)
+def build_ngram_index(tokens, n):
+    """Return (set_of_ngrams, dict: ngram -> list of start token indexes)."""
+    spans = {}
+    for i in range(0, len(tokens) - n + 1):
+        g = " ".join(tokens[i:i+n])
+        spans.setdefault(g, []).append(i)
+    return set(spans.keys()), spans
+def lines_from_spans(positions, starts, n):
+    """Map n-gram start positions to preprocessed line numbers. positions: list of (token_idx, line, col)."""
+    line_set = set()
+    for s in starts:
+        for k in range(s, s+n):
+            if 0 <= k < len(positions):
+                _idx, ln, _col = positions[k]
+                line_set.add(ln)
+    return line_set
+def render_code_html(text, match_lines, boiler_lines, title):
+    """Render a <pre> block with line numbers and highlights."""
+    lines = text.split('\\n')
+    out = [f'<div class="code-panel"><div class="code-title">{__import__("html").escape(title)}</div><pre>']
+    for i, line in enumerate(lines, start=1):
+        cls = []
+        if i in match_lines:
+            cls.append('match')
+        if i in boiler_lines:
+            cls.append('boiler')
+        class_attr = f' class="{" ".join(cls)}"' if cls else ''
+        out.append(f'<span{class_attr}><em>{i:4}</em> {__import__("html").escape(line)}</span>')
+    out.append('</pre></div>')
+    return "\n".join(out)
+def calculate_similarity_index(set_a, set_b): # Defines a function to calculate the Jaccard similarity between two sets
     # Checks if both sets are empty to avoid division by zero errors
-    if not set_a and not set_b: return 0.0 
-    # Calculates the mathematical intersection (shared items)
+    if not set_a and not set_b: 
+        # Returns 0.0 similarity if neither file contained any usable tokens
+        return 0.0 
+    # Calculates the mathematical intersection (shared n-grams) between the two sets
     intersection = set_a.intersection(set_b) 
-    # Calculates the mathematical union (total unique items)
+    # Calculates the mathematical union (total unique n-grams) of both sets combined
     union = set_a.union(set_b) 
-    # Divides shared items by total items for the index score
-    return len(intersection) / len(union) 
+    # Divides the number of shared n-grams by the total number of unique n-grams
+    similarity = len(intersection) / len(union) 
+    # Returns the final similarity index as a float between 0.0 and 1.0
+    return similarity 
 
 
 def _load_explicit_boilergrams(base_dir: Path, files: List[str]) -> Set[str]:
@@ -154,25 +187,22 @@ def compare_all_in_zip(zip_repository_path, output_text_file, ngram_size=5, use_
             file_data[_id] = file_data[_id] - common_set
     # Extracts a list of all the anonymized file IDs we just processed and stored
     file_ids = list(file_data.keys()) 
-    # List for final results
+    # Initializes an empty list to store the final comparison results
     results = [] 
     
-    # Compares every unique pair
+    # Iterates through every unique pair of file IDs using itertools.combinations (e.g., pairs A-B, A-C, B-C)
     for id1, id2 in itertools.combinations(file_ids, 2): 
-        # Calculates overall Jaccard similarity index
-        sim_index = calculate_similarity_index(file_data[id1]['ngrams'], file_data[id2]['ngrams']) 
+        # Calculates the Jaccard similarity index between the two files' n-gram sets
+        sim_index = calculate_similarity_index(file_data[id1], file_data[id2]) 
+        # Converts the raw 0.0-1.0 index into a clean 0-100 percentage
         similarity_percentage = sim_index * 100 
+        # Appends a tuple containing both IDs and their similarity percentage to the results list
+        results.append((id1, id2, similarity_percentage)) 
         
-        # Calls our new function to find exactly which lines matched above 80%
-        matching_lines = find_highly_similar_lines(file_data[id1]['lines'], file_data[id2]['lines'])
-        
-        # Appends the IDs, overall score, and line matches to the results
-        results.append((id1, id2, similarity_percentage, matching_lines)) 
-        
-    # Sorts the results list descending based on overall similarity
+    # Sorts the final results list in descending order based on the similarity percentage (highest matches first)
     results.sort(key=lambda x: x[2], reverse=True) 
     
-    # Writes the detailed output text report
+    # Opens the specified output text file in write mode ('w') to generate the report
     with open(output_text_file, 'w', encoding='utf-8') as out_file: 
         # Writes a short guide header explaining how to read the report (kept concise)
         out_file.write(
@@ -195,10 +225,10 @@ def compare_all_in_zip(zip_repository_path, output_text_file, ngram_size=5, use_
             out_file.write("Explicit boilerplate files: disabled\n")
         out_file.write(f"Excluded by config: {excluded_count}\n\n") 
         
-        # Iterates through the sorted results
-        for id1, id2, perc, matching_lines in results: 
-            # Writes the overall comparison header
-            out_file.write(f"File [{id1}] vs File [{id2}] -> Overall Similarity: {perc:.2f}%\n") 
+        # Iterates through the sorted results list
+        for id1, id2, perc in results: 
+            # Writes the formatted result string to the file, showing the two IDs and their percentage match
+            out_file.write(f"File [{id1}] vs File [{id2}] -> Similarity: {perc:.2f}%\n") 
             
     # Returns the raw results list to the main program, just in case it is needed for further logic
     return results 
