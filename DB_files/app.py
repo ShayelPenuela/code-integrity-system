@@ -123,6 +123,47 @@ def login():
         conn.close()
 
 
+@app.route("/register", methods=["POST"])
+def register():
+    data = request.get_json()
+
+    if not data:
+        return jsonify({"error": "Missing JSON body"}), 400
+
+    email = data.get("email")
+    password = data.get("password")
+
+    if not email or not password:
+        return jsonify({"error": "Email and password are required"}), 400
+
+    password_hash = bcrypt.hashpw(
+        password.encode("utf-8"),
+        bcrypt.gensalt()
+    ).decode("utf-8")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            INSERT INTO [dbo].[Teacher] (email, password_hash)
+            VALUES (?, ?)
+        """, (email, password_hash))
+
+        conn.commit()
+
+        return jsonify({"message": "Teacher registered successfully"}), 201
+
+    except Exception as e:
+        conn.rollback()
+        print("DATABASE ERROR:", e)
+        return jsonify({"error": str(e)}), 500
+
+    finally:
+        cursor.close()
+        conn.close()
+
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
