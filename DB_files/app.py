@@ -1,6 +1,7 @@
 from werkzeug.utils import secure_filename
 from datetime import datetime
-from flask import Flask, request, jsonify, send_from_directory
+import bcrypt
+from flask import Flask, request, jsonify, send_from_directory, session
 from flask_cors import CORS
 from db import get_connection
 from dotenv import load_dotenv
@@ -63,6 +64,60 @@ def upload_file():
         print("DATABASE ERROR:", e)
         conn.rollback()
         return jsonify({"error": str(e)}), 500
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@app.route("/login", methods=["POST"])
+def login():
+    data = request.get_json()
+
+    if not data:
+        return jsonify({"error": "Missing JSON body"}), 400
+
+    email = data.get("email")
+    password = data.get("password")
+
+    if not email or not password:
+        return jsonify({"error": "Email and password are required"}), 400
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            SELECT id, email, password_hash
+            FROM [dbo].[Teacher]
+            WHERE email = ?
+        """, (email,))
+
+        teacher = cursor.fetchone()
+
+        if teacher is None:
+            return jsonify({"error": "Invalid email or password"}), 401
+
+        teacher_id = teacher[0]
+        stored_hash = teacher[2]
+
+        if isinstance(stored_hash, str):
+            stored_hash = stored_hash.encode("utf-8")
+
+        if bcrypt.checkpw(password.encode("utf-8"), stored_hash):
+            session["teacher_id"] = teacher_id
+            session["teacher_email"] = teacher[1]
+
+            return jsonify({
+                "message": "Login successful",
+                "teacher_id": teacher_id
+            }), 200
+
+        return jsonify({"error": "Invalid email or password"}), 401
+
+    except Exception as e:
+        print("DATABASE ERROR:", e)
+        return jsonify({"error": str(e)}), 500
+
     finally:
         cursor.close()
         conn.close()
