@@ -55,18 +55,43 @@ export function PlagiarismView({ selectedCourse, selectedAssignment }: Plagiaris
     setUploadedFiles(uploadedFiles.filter((_, i) => i !== index));
   };
 
-  const handleStartComparison = () => {
-    setIsRunning(true);
-    // Simulate the comparison process
-    setTimeout(() => {
-      setIsRunning(false);
-      if (sendEmail) {
-        alert('Plagiarism comparison completed! An email has been sent to you with the results. Check the Code Comparison Explorer to see plagiarism indicators next to each file.');
-      } else {
-        alert('Plagiarism comparison completed! Check the Code Comparison Explorer to see plagiarism indicators next to each file.');
-      }
-    }, 3000);
-  };
+// Connecting the plagiarism upload page to the database (sending files to app.py "plagiarism-upload" route).
+const handleStartComparison = async () => {
+  if (uploadedFiles.length === 0) {
+    alert("Please upload at least one .zip file.");
+    return;
+  }
+
+  setIsRunning(true);
+
+  try {
+    const formData = new FormData();
+
+    uploadedFiles.forEach(({ file }) => {
+      formData.append("files", file);
+    });
+
+    const response = await fetch("http://localhost:5000/plagiarism-upload", {
+      method: "POST",
+      body: formData,
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Upload failed");
+    }
+
+    console.log(result);
+    alert("Files uploaded successfully. Plagiarism detection started!");
+
+  } catch (error) {
+    console.error(error);
+    alert("Upload failed. Please try again.");
+  } finally {
+    setIsRunning(false);
+  }
+};
 
   return (
     <div className="size-full bg-[#cc0000] p-6 overflow-auto relative">

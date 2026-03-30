@@ -20,6 +20,7 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 def home():
     return send_from_directory(app.static_folder, "index.html")
 
+# Route into database for assignment submission.
 @app.route("/upload", methods=["POST"])
 def upload_file():
 
@@ -39,7 +40,6 @@ def upload_file():
     submission_time = datetime.fromisoformat(submission_time.replace("Z", "+00:00"))
     assignfilename = secure_filename(file.filename)
     file.save(os.path.join(UPLOAD_FOLDER, assignfilename))
-    
     
     conn = get_connection()
     cursor = conn.cursor()
@@ -68,7 +68,7 @@ def upload_file():
         cursor.close()
         conn.close()
 
-
+# Route into database for teacher login.
 @app.route("/login", methods=["POST"])
 def login():
     data = request.get_json()
@@ -122,7 +122,7 @@ def login():
         cursor.close()
         conn.close()
 
-
+# Route into database for teacher registration.
 @app.route("/register", methods=["POST"])
 def register():
     data = request.get_json()
@@ -163,6 +163,33 @@ def register():
         cursor.close()
         conn.close()
 
+# Route into database for teacher-uploaded .zip files for plagiarism detection.
+@app.route("/plagiarism-upload", methods=["POST"])
+def plagiarism_upload():
+    if "files" not in request.files:
+        return jsonify({"error": "No files uploaded"}), 400
+
+    files = request.files.getlist("files")
+
+    uploaded_filenames = []
+
+    for file in files:
+        if file.filename == "":
+            continue
+
+        if not file.filename.lower().endswith(".zip"):
+            return jsonify({
+                "error": f"{file.filename} is not a .zip file"
+            }), 400
+
+        filename = secure_filename(file.filename)
+        file.save(os.path.join(UPLOAD_FOLDER, filename))
+        uploaded_filenames.append(filename)
+
+    return jsonify({
+        "message": "Files uploaded successfully",
+        "files": uploaded_filenames
+    }), 200
 
 
 if __name__ == "__main__":
