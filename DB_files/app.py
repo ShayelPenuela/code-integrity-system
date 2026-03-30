@@ -7,14 +7,15 @@ from db import get_connection
 from dotenv import load_dotenv
 import os
 
-
 load_dotenv()
 app = Flask(__name__,static_folder="dist",static_url_path="")
 CORS(app)
 
+STUDENT_UPLOADS = "student_uploads"
+os.makedirs(STUDENT_UPLOADS, exist_ok=True)
 
-UPLOAD_FOLDER = "uploads"
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+TEACHER_UPLOADS = "teacher_uploads"
+os.makedirs(TEACHER_UPLOADS, exist_ok=True)
 
 @app.route("/")
 def home():
@@ -39,7 +40,7 @@ def upload_file():
     submission_time = request.form.get("submissionTime")
     submission_time = datetime.fromisoformat(submission_time.replace("Z", "+00:00"))
     assignfilename = secure_filename(file.filename)
-    file.save(os.path.join(UPLOAD_FOLDER, assignfilename))
+    file.save(os.path.join(STUDENT_UPLOADS, assignfilename))
     
     conn = get_connection()
     cursor = conn.cursor()
@@ -183,7 +184,7 @@ def plagiarism_upload():
             }), 400
 
         filename = secure_filename(file.filename)
-        file.save(os.path.join(UPLOAD_FOLDER, filename))
+        file.save(os.path.join(TEACHER_UPLOADS, filename))
         uploaded_filenames.append(filename)
 
     return jsonify({
