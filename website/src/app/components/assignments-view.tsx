@@ -128,6 +128,22 @@ export function AssignmentsView({ selectedCourse, selectedAssignment }: Assignme
       setSelectedFileTypes([]);
       setIsCreatingNew(false);
     }
+
+    //sending a post for app.py to use course_id
+    const submitData = async () => {
+      const myValue = "Some Data"; // This is your const
+
+      const response = await fetch('https://unliquescent-helen-snowier.ngrok-free.dev/create_assignment', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ course_name: selectedCourse, assignment_name: newAssignmentName, file_type:  selectedFileTypes[0]}),
+      });
+
+      const result = await response.json();
+      console.log(result);
+    };
   };
 
   const copyToClipboard = (code: string) => {
@@ -167,7 +183,7 @@ export function AssignmentsView({ selectedCourse, selectedAssignment }: Assignme
                     type="text"
                     value={newAssignmentName}
                     onChange={(e) => setNewAssignmentName(e.target.value)}
-                    className="w-full px-4 py-3 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000] text-lg"
+                    className="w-full px-4 py-3 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000] text-lg text-black"
                     placeholder="e.g., Assignment 6"
                   />
                 </div>
@@ -179,7 +195,8 @@ export function AssignmentsView({ selectedCourse, selectedAssignment }: Assignme
                   <div className="flex gap-6">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
-                        type="checkbox"
+                        type="radio"
+                        name="file_type"
                         checked={selectedFileTypes.includes('c')}
                         onChange={() => handleFileTypeToggle('c')}
                         className="w-6 h-6 text-[#cc0000] border-[#cc0000] rounded focus:ring-[#cc0000]"
@@ -188,7 +205,8 @@ export function AssignmentsView({ selectedCourse, selectedAssignment }: Assignme
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
-                        type="checkbox"
+                        type="radio"
+                        name="file_type"
                         checked={selectedFileTypes.includes('cpp')}
                         onChange={() => handleFileTypeToggle('cpp')}
                         className="w-6 h-6 text-[#cc0000] border-[#cc0000] rounded focus:ring-[#cc0000]"
@@ -197,7 +215,8 @@ export function AssignmentsView({ selectedCourse, selectedAssignment }: Assignme
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
-                        type="checkbox"
+                        type="radio"
+                        name="file_type"
                         checked={selectedFileTypes.includes('java')}
                         onChange={() => handleFileTypeToggle('java')}
                         className="w-6 h-6 text-[#cc0000] border-[#cc0000] rounded focus:ring-[#cc0000]"

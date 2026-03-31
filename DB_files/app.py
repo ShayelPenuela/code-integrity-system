@@ -20,7 +20,7 @@ os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 def home():
     return send_from_directory(app.static_folder, "index.html")
 
-# Route into database for assignment submission.
+# Route into database for assignment submission. student-view.tsx
 @app.route("/upload", methods=["POST"])
 def upload_file():
 
@@ -68,7 +68,7 @@ def upload_file():
         cursor.close()
         conn.close()
 
-# Route into database for teacher login.
+# Route into database for teacher login. teacher-portal.tsx
 @app.route("/login", methods=["POST"])
 def login():
     data = request.get_json()
@@ -122,7 +122,7 @@ def login():
         cursor.close()
         conn.close()
 
-# Route into database for teacher registration.
+# Route into database for teacher registration. teacher-registration.tsx
 @app.route("/register", methods=["POST"])
 def register():
     data = request.get_json()
@@ -163,7 +163,7 @@ def register():
         cursor.close()
         conn.close()
 
-# Route into database for teacher-uploaded .zip files for plagiarism detection.
+# Route into database for teacher-uploaded .zip files for plagiarism detection. plagiarism-view.tsx
 @app.route("/plagiarism-upload", methods=["POST"])
 def plagiarism_upload():
     if "files" not in request.files:
@@ -191,6 +191,45 @@ def plagiarism_upload():
         "files": uploaded_filenames
     }), 200
 
+# Route into database for assignment creation. assignment_view.tsx, assignment creation tab
+@app.route("/create_assignment", methods=["POST"])
+def create_assignment():
+    data = request.get_json()
+
+    if not data:
+        return jsonify({"error": "Missing JSON body"}), 400
+
+    # these three variables will be uplaoded into the DB. The rest of the table variables will be self populated
+    assignment_name = data.get("assignment_name")
+    file_type = data.get("file_type")
+    course_id = data.get("course_name") # want to pull selectedCourse from assignments-view.tsx
+
+    if not assignment_name:
+        return jsonify({"error": "Please enter a name for the assignment"}), 400
+    if not file_type:
+        return jsonify({"error2": "Please select a file type"}), 400
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            INSERT INTO [dbo].[Assignment] (assignment_name, file_type)
+            VALUES (?, ?)
+        """, (assignment_name, file_type))
+
+        conn.commit()
+
+        return jsonify({"message": "Assignment created"}), 201
+
+    except Exception as e:
+        conn.rollback()
+        print("DATABASE ERROR:", e)
+        return jsonify({"error": str(e)}), 500
+
+    finally:
+        cursor.close()
+        conn.close()
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Upload, LogOut, FileText, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { HelpButton } from './help-button';
 import { mockUploadStudentAssignment, uploadStudentAssignment } from '../utils/file-upload';
+import ReCAPTCHA from "react-google-recaptcha";
 
 interface StudentViewProps {
   onSignOut: () => void;
@@ -20,12 +21,24 @@ export function StudentView({ onSignOut }: StudentViewProps) {
   const [uploadMessage, setUploadMessage] = useState('');
 
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (event.target.files && event.target.files[0]) {
-      setSelectedFile(event.target.files[0]);
-      setUploadStatus('idle');
-      setUploadMessage('');
-    }
-  };
+    const file = event.target.files?.[0];
+    const MAX_SIZE_MB = 2000; //2GB file limit
+    const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024; //convert to bytes for computer to analyze
+
+    if (file) {
+      if (file.size > MAX_SIZE_BYTES) { //checks if file size is less more than limit. If so, send error and let them submit another file
+        setUploadStatus('error');
+        setUploadMessage(`File is too large. Max size is ${MAX_SIZE_MB}MB.`);
+        event.target.value = ""; // Clears the selection
+        return;
+      }
+      if (event.target.files && event.target.files[0]) {
+        setSelectedFile(event.target.files[0]);
+        setUploadStatus('idle');
+        setUploadMessage('');
+      }
+    };
+  }
 
   const handleSubmit = async () => {
     if (selectedFile && firstName && lastName && studentNumber && assignmentCode) {
@@ -78,7 +91,7 @@ export function StudentView({ onSignOut }: StudentViewProps) {
   };
 
   return (
-    <div className="size-full bg-[#cc0000] flex flex-col relative">
+    <div className="size-full bg-[#cc0000] flex flex-col relative overflow-y-auto">
       {/* Header */}
       <div className="bg-[#6D0808] px-6 py-4 flex items-center justify-between border-b border-[#ee2222]">
         <h1 className="text-2xl font-bold text-[#fffdde]">Student Portal</h1>
@@ -100,7 +113,7 @@ export function StudentView({ onSignOut }: StudentViewProps) {
             {/* File Upload Area */}
             <div className="mb-6">
               <label className="block text-[#1a1a1a] mb-2 font-semibold">
-                Select Zip File to Submit
+                Select Zip File to Submit (File Size Max: 2GB)
               </label>
               <div className="border-2 border-dashed border-[#cc0000] rounded-lg p-8 text-center">
                 <Upload size={48} className="mx-auto mb-4 text-[#cc0000]" />
@@ -206,6 +219,17 @@ export function StudentView({ onSignOut }: StudentViewProps) {
                 </div>
               </div>
             )}
+
+            {/* ReCAPTCHA */}
+            <div className="flex justify-center py-4">
+          <ReCAPTCHA
+            sitekey="6LcWy54sAAAAAOovBB8ynFgl0pVL4QC27vre1ra1"
+            onChange={(token) => {
+              console.log("Captcha Verified! Token:", token);
+              // setCaptchaToken(token); <--- Save this to your state
+            }}
+          />
+        </div>
 
             {/* Submit Button */}
             <button
