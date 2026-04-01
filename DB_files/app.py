@@ -18,7 +18,9 @@ except Exception:
     preprocess_submission_zip = None  # type: ignore
 
 load_dotenv()
-app = Flask(__name__,static_folder="dist",static_url_path="")
+app = Flask(__name__, static_folder="dist", static_url_path="")
+
+app.secret_key = os.getenv("SECRET_KEY", "dev-secret-key")
 CORS(app)
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -194,7 +196,7 @@ def login():
 
     try:
         cursor.execute("""
-            SELECT id, email, password_hash
+            SELECT teacher_id, email, password_hash
             FROM [dbo].[Teacher]
             WHERE email = ?
         """, (email,))
@@ -260,7 +262,7 @@ def register():
     try:
         cursor.execute("""
         INSERT INTO [dbo].[Teacher] 
-        (first_name, last_name, email, school_email, school, department, password_hash)
+        (first_name, last_name, email, school_email, school_name, department, password_hash)
         VALUES (?, ?, ?, ?, ?, ?, ?)
     """, (
         first_name,
