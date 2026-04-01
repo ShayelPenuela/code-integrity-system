@@ -6,6 +6,9 @@ from flask_cors import CORS
 from db import get_connection
 from dotenv import load_dotenv
 import os
+import zipfile
+import tempfile
+from pathlib import Path
 
 load_dotenv()
 app = Flask(__name__,static_folder="dist",static_url_path="")
@@ -40,7 +43,27 @@ def upload_file():
     submission_time = request.form.get("submissionTime")
     submission_time = datetime.fromisoformat(submission_time.replace("Z", "+00:00"))
     assignfilename = secure_filename(file.filename)
+
+    if not assignfilename.lower().endswith(".zip"):
+        return jsonify({"error": "Only .zip submissions are allowed"}), 400
+
+
+
     file.save(os.path.join(STUDENT_UPLOADS, assignfilename))
+
+
+
+    # preprocess BEFORE database insert
+    try:
+        processed = preprocess_submission_zip(saved_zip_path)
+    except Exception as e:
+        return jsonify({"error": f"Preprocessing failed: {str(e)}"}), 500
+
+    if not processed["valid_files"]:
+        return jsonify({"error": "No valid source files found in submission"}), 400
+
+    # later: replace this with encrypted identifier
+    submission_identifier = f"{first_name}_{last_name}_{student_number}"
     
     conn = get_connection()
     cursor = conn.cursor()
@@ -68,6 +91,8 @@ def upload_file():
     finally:
         cursor.close()
         conn.close()
+
+
 
 # Route into database for teacher login. teacher-portal.tsx
 @app.route("/login", methods=["POST"])
@@ -197,15 +222,13 @@ def plagiarism_upload():
 def create_assignment():
     data = request.get_json()
 
-    if not data:    
+    if not data:
         return jsonify({"error": "Missing JSON body"}), 400
 
     # these three variables will be uplaoded into the DB. The rest of the table variables will be self populated
     assignment_name = data.get("assignment_name")
-    assignment_key = data.get("assignment_key")
-    created_at = data.get("created_at")
     file_type = data.get("file_type")
-    course_id = data.get("course_id") # want to pull selectedCourse from assignments-view.tsx
+    course_id = data.get("course_name") # want to pull selectedCourse from assignments-view.tsx
 
     if not assignment_name:
         return jsonify({"error": "Please enter a name for the assignment"}), 400
@@ -217,9 +240,9 @@ def create_assignment():
 
     try:
         cursor.execute("""
-            INSERT INTO [dbo].[Assignment] (assignment_name, assignment_key, created_at, file_type, course_id)
-            VALUES (?, ?, ?, ?, ?)
-        """, (assignment_name, assignment_key, created_at, file_type, course_id))
+            INSERT INTO [dbo].[Assignment] (assignment_name, file_type)
+            VALUES (?, ?)
+        """, (assignment_name, file_type))
 
         conn.commit()
 
@@ -233,6 +256,61 @@ def create_assignment():
     finally:
         cursor.close()
         conn.close()
+
+
+
+
+def preprocess_submission_zip(zip_path):
+    config = {}
+    try:
+        cfg_path = os.path.join(os.path.dirname(__file__), 'assignment.json')
+        if os.path.exists(cfg_path):
+            with open(cfg_path, 'r', encoding='utf-8-sig') as fh:
+                config = json.load(fh)
+    except Exception:
+        config = {}
+
+    lang_cfg = (config.get('language') or '').lower()
+    allowed_by_lang = {
+        'java': ('.java',),
+        'c': ('.c', '.h'),
+        'cpp': ('.cpp', '.cc', '.cxx', '.hpp', '.hxx', '.hh', '.h'),
+    }
+    default_exts = ('.c', '.cpp', '.java')
+    allowed_exts = allowed_by_lang.get(lang_cfg, default_exts)
+
+    valid_files = []
+    cleaned_units = []
+
+    with zipfile.ZipFile(zip_path, 'r') as archive:
+        for archived_filename in archive.namelist():
+            if not archived_filename.endswith(allowed_exts):
+                continue
+
+            with archive.open(archived_filename) as archived_file:
+                archived_bytes = archived_file.read()
+                archived_content = archived_bytes.decode('utf-8', errors='ignore')
+
+            lang = language.detect_language(archived_filename, archived_bytes)
+            pre = tokenizer.preprocess_source(archived_content, lang)
+            tokens, _positions = tokenizer.tokenize(pre, lang)
+
+            valid_files.append(archived_filename)
+            cleaned_units.append({
+                "filename": archived_filename,
+                "token_count": len(tokens),
+                "cleaned_text": pre
+            })
+
+    combined_cleaned_text = "\n\n".join(
+        unit["cleaned_text"] for unit in cleaned_units
+    )
+
+    return {
+        "valid_files": valid_files,
+        "cleaned_units": cleaned_units,
+        "combined_cleaned_text": combined_cleaned_text
+    }
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
