@@ -70,7 +70,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
     }
 
     try {
-    const response = await fetch("http://localhost:5000/register", {
+    const response = await fetch("https://unliquescent-helen-snowier.ngrok-free.dev/register", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
