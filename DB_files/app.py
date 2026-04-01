@@ -197,13 +197,15 @@ def plagiarism_upload():
 def create_assignment():
     data = request.get_json()
 
-    if not data:
+    if not data:    
         return jsonify({"error": "Missing JSON body"}), 400
 
     # these three variables will be uplaoded into the DB. The rest of the table variables will be self populated
     assignment_name = data.get("assignment_name")
+    assignment_key = data.get("assignment_key")
+    created_at = data.get("created_at")
     file_type = data.get("file_type")
-    course_id = data.get("course_name") # want to pull selectedCourse from assignments-view.tsx
+    course_id = data.get("course_id") # want to pull selectedCourse from assignments-view.tsx
 
     if not assignment_name:
         return jsonify({"error": "Please enter a name for the assignment"}), 400
@@ -215,9 +217,9 @@ def create_assignment():
 
     try:
         cursor.execute("""
-            INSERT INTO [dbo].[Assignment] (assignment_name, file_type)
-            VALUES (?, ?)
-        """, (assignment_name, file_type))
+            INSERT INTO [dbo].[Assignment] (assignment_name, assignment_key, created_at, file_type, course_id)
+            VALUES (?, ?, ?, ?, ?)
+        """, (assignment_name, assignment_key, created_at, file_type, course_id))
 
         conn.commit()
 
