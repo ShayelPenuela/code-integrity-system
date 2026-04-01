@@ -1,2 +1,6 @@
 flask
 pyodbc
+werkzeug
+flask-cors
+bcrypt
+python-dotenv

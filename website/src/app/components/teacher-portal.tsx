@@ -4,6 +4,7 @@ import { CodeComparisonView } from '@/app/components/code-comparison-view';
 import { AssignmentsView } from '@/app/components/assignments-view';
 import { ClassSettings } from '@/app/components/class-settings';
 import { PlagiarismView } from '@/app/components/plagiarism-view';
+import { ComparisonReport } from '@/app/types/comparison';
 
 interface TeacherPortalProps {
   onSignOut: () => void;
@@ -15,6 +16,7 @@ export function TeacherPortal({ onSignOut }: TeacherPortalProps) {
   const [activeTab, setActiveTab] = useState<TabType>('plagiarism');
   const [selectedCourse, setSelectedCourse] = useState('CS101');
   const [selectedAssignment, setSelectedAssignment] = useState('1');
+  const [comparisonReport, setComparisonReport] = useState<ComparisonReport | null>(null);
 
   const courses = [
     { id: 'CS101', name: 'Introduction to Programming' },
@@ -88,8 +90,23 @@ export function TeacherPortal({ onSignOut }: TeacherPortalProps) {
 
       {/* Tab Content */}
       <div className="flex-1 overflow-hidden">
-        {activeTab === 'plagiarism' && <PlagiarismView selectedCourse={selectedCourse} selectedAssignment={selectedAssignment} />}
-        {activeTab === 'comparison' && <CodeComparisonView selectedCourse={selectedCourse} selectedAssignment={selectedAssignment} />}
+        {activeTab === 'plagiarism' && (
+          <PlagiarismView
+            selectedCourse={selectedCourse}
+            selectedAssignment={selectedAssignment}
+            onReportReady={(report) => {
+              setComparisonReport(report);
+              setActiveTab('comparison');
+            }}
+          />
+        )}
+        {activeTab === 'comparison' && (
+          <CodeComparisonView
+            selectedCourse={selectedCourse}
+            selectedAssignment={selectedAssignment}
+            report={comparisonReport}
+          />
+        )}
         {activeTab === 'assignments' && <AssignmentsView selectedCourse={selectedCourse} selectedAssignment={selectedAssignment} />}
         {activeTab === 'settings' && <ClassSettings selectedCourse={selectedCourse} />}
       </div>

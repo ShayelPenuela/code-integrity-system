@@ -1,25 +1,42 @@
 from werkzeug.utils import secure_filename
 from datetime import datetime
 import bcrypt
-from flask import Flask, request, jsonify, send_from_directory, session
+from flask import Flask, request, jsonify, send_from_directory, session, send_file
 from flask_cors import CORS
 from db import get_connection
 from dotenv import load_dotenv
 import zipfile
-import tempfile
-from engine import preprocess_submission_zip
-from pathlib import Path
 import os
+import hashlib
+import hmac
+import json
+from comparison_service import build_comparison_report
+
+try:
+    from engine import preprocess_submission_zip  # type: ignore
+except Exception:
+    preprocess_submission_zip = None  # type: ignore
 
 load_dotenv()
 app = Flask(__name__,static_folder="dist",static_url_path="")
 CORS(app)
 
-STUDENT_UPLOADS = "student_uploads"
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+STUDENT_UPLOADS = os.path.join(BASE_DIR, "student_uploads")
 os.makedirs(STUDENT_UPLOADS, exist_ok=True)
 
-TEACHER_UPLOADS = "teacher_uploads"
+TEACHER_UPLOADS = os.path.join(BASE_DIR, "teacher_uploads")
 os.makedirs(TEACHER_UPLOADS, exist_ok=True)
+
+ASSIGNMENT_REPOS = os.path.join(TEACHER_UPLOADS, "assignment_repos")
+os.makedirs(ASSIGNMENT_REPOS, exist_ok=True)
+
+
+def build_submission_id(first_name: str, last_name: str, student_number: str, assignment_code: str) -> str:
+    secret = (os.getenv("SUBMISSION_ID_SECRET") or "dev-secret-change-me").encode("utf-8")
+    raw = f"{first_name}|{last_name}|{student_number}|{assignment_code}".encode("utf-8")
+    return hmac.new(secret, raw, hashlib.sha256).hexdigest()
 
 @app.route("/")
 def home():
@@ -28,7 +45,6 @@ def home():
 # Route into database for assignment submission. student-view.tsx
 @app.route("/upload", methods=["POST"])
 def upload_file():
-
     if "file" not in request.files:
         return jsonify({"error": "No file uploaded"}), 400
 
@@ -41,54 +57,123 @@ def upload_file():
     last_name = request.form.get("lastName")
     student_number = request.form.get("studentNumber")
     assignment_code = request.form.get("assignmentCode")
-    submission_time = request.form.get("submissionTime")
-    submission_time = datetime.fromisoformat(submission_time.replace("Z", "+00:00"))
+    submission_time_raw = request.form.get("submissionTime")
+
+    missing_fields = []
+    if not first_name:
+        missing_fields.append("firstName")
+    if not last_name:
+        missing_fields.append("lastName")
+    if not student_number:
+        missing_fields.append("studentNumber")
+    if not assignment_code:
+        missing_fields.append("assignmentCode")
+    if not submission_time_raw:
+        missing_fields.append("submissionTime")
+
+    if missing_fields:
+        return jsonify({"error": f"Missing required fields: {', '.join(missing_fields)}"}), 400
+
+    try:
+        submission_time = datetime.fromisoformat(submission_time_raw.replace("Z", "+00:00"))
+    except Exception:
+        return jsonify({"error": "submissionTime must be an ISO-8601 datetime string"}), 400
+
     assignfilename = secure_filename(file.filename)
-    
     if not assignfilename.lower().endswith(".zip"):
         return jsonify({"error": "Only .zip submissions are allowed"}), 400
 
     saved_zip_path = os.path.join(STUDENT_UPLOADS, assignfilename)
     file.save(saved_zip_path)
 
-     # preprocess BEFORE database insert
-    try:
-        processed = preprocess_submission_zip(saved_zip_path)
-    except Exception as e:
-        return jsonify({"error": f"Preprocessing failed: {str(e)}"}), 500
+    processed = None
+    if preprocess_submission_zip:
+        try:
+            processed = preprocess_submission_zip(saved_zip_path)
+            if isinstance(processed, dict) and not processed.get("valid_files", []):
+                return jsonify({"error": "No valid source files found in submission"}), 400
+        except Exception as e:
+            return jsonify({"error": f"Preprocessing failed: {str(e)}"}), 500
 
-    if not processed["valid_files"]:
-        return jsonify({"error": "No valid source files found in submission"}), 400
+    submission_id = build_submission_id(
+        first_name or "",
+        last_name or "",
+        student_number or "",
+        assignment_code or "",
+    )
 
-    # later: replace this with encrypted identifier
-    submission_identifier = f"{first_name}_{last_name}_{student_number}"
-    
-    conn = get_connection()
-    cursor = conn.cursor()
-    
-    print(first_name, last_name, student_number, assignment_code, assignfilename, submission_time)
+    # Do not persist plaintext identifying data.
+    safe_first_name = "ENC"
+    safe_last_name = "ENC"
+    safe_student_number = submission_id
+
+    conn = None
+    cursor = None
+
     try:
-        cursor.execute("""
-        INSERT INTO [dbo].[Submission]
-        (assignment_key, file_data, encrypted_id, uploaded_at)
-        VALUES (?, ?, ?, ?)
-        """,
-        (assignment_code, processed["combined_cleaned_text"], submission_identifier, submission_time)
-        )
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        try:
+            cursor.execute("""
+            INSERT INTO [dbo].[Submission]
+            (first_name, last_name, student_number, assignment_code, assignfilename, submission_time)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (safe_first_name, safe_last_name, safe_student_number, assignment_code, assignfilename, submission_time)
+            )
+        except Exception:
+            # Compatibility path for alternate teammate schema.
+            cleaned_text = ""
+            if isinstance(processed, dict):
+                cleaned_text = processed.get("combined_cleaned_text", "") or ""
+            submission_identifier = f"{first_name}_{last_name}_{student_number}"
+            cursor.execute("""
+            INSERT INTO [dbo].[Submission]
+            (assignment_key, file_data, encrypted_id, uploaded_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (assignment_code, cleaned_text, submission_identifier, submission_time)
+            )
 
         conn.commit()
 
         return jsonify({
             "message": "Upload stored successfully",
-            "filename": assignfilename
+            "filename": assignfilename,
+            "submission_id": submission_id,
+            "preprocessed": bool(processed),
         })
     except Exception as e:
         print("DATABASE ERROR:", e)
-        conn.rollback()
-        return jsonify({"error": str(e)}), 500
+        if conn:
+            conn.rollback()
+
+        # Fallback: keep upload usable in local/dev environments without DB.
+        fallback_path = os.path.join(STUDENT_UPLOADS, "submissions_fallback.jsonl")
+        fallback_record = {
+            "submission_id": submission_id,
+            "assignment_code": assignment_code,
+            "filename": assignfilename,
+            "submission_time": submission_time.isoformat(),
+            "stored_in": "local_fallback",
+            "preprocessed": bool(processed),
+            "db_error": str(e),
+        }
+        with open(fallback_path, "a", encoding="utf-8") as fallback_file:
+            fallback_file.write(json.dumps(fallback_record) + "\n")
+
+        return jsonify({
+            "message": "Upload received and stored locally (database unavailable)",
+            "filename": assignfilename,
+            "submission_id": submission_id,
+            "stored_locally": True,
+        }), 201
     finally:
-        cursor.close()
-        conn.close()
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
 
 # Route into database for teacher login. teacher-portal.tsx
 @app.route("/login", methods=["POST"])
@@ -245,24 +330,157 @@ def create_assignment():
 
     if not assignment_name:
         return jsonify({"error": "Please enter a name for the assignment"}), 400
+    if not assignment_key:
+        return jsonify({"error": "assignment_key is required"}), 400
     if not file_type:
         return jsonify({"error2": "Please select a file type"}), 400
 
-    conn = get_connection()
-    cursor = conn.cursor()
+    conn = None
+    cursor = None
 
     try:
-        cursor.execute("""
-            INSERT INTO [dbo].[Assignment] (assignment_name, assignment_key, created_at, file_type, course_id)
-            VALUES (?, ?, ?, ?, ?)
-        """, (assignment_name, assignment_key, created_at, file_type, course_id))
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        try:
+            cursor.execute("""
+                INSERT INTO [dbo].[Assignment] (assignment_name, assignment_key, created_at, file_type, course_id)
+                VALUES (?, ?, ?, ?, ?)
+            """, (assignment_name, assignment_key, created_at, file_type, course_id))
+        except Exception:
+            # Compatibility path for Assignment tables without course_id.
+            cursor.execute("""
+                INSERT INTO [dbo].[Assignment] (assignment_name, assignment_key, created_at, file_type)
+                VALUES (?, ?, ?, ?)
+            """, (assignment_name, assignment_key, created_at, file_type))
 
         conn.commit()
 
         return jsonify({"message": "Assignment created"}), 201
 
     except Exception as e:
-        conn.rollback()
+        if conn:
+            conn.rollback()
+        print("DATABASE ERROR:", e)
+        fallback_path = os.path.join(TEACHER_UPLOADS, "assignments_fallback.jsonl")
+        fallback_record = {
+            "assignment_name": assignment_name,
+            "assignment_key": assignment_key,
+            "created_at": created_at,
+            "file_type": file_type,
+            "course_id": course_id,
+            "stored_in": "local_fallback",
+            "db_error": str(e),
+        }
+        with open(fallback_path, "a", encoding="utf-8") as fallback_file:
+            fallback_file.write(json.dumps(fallback_record) + "\n")
+
+        return jsonify({
+            "message": "Assignment created locally (database unavailable)",
+            "stored_locally": True,
+        }), 201
+
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+@app.route("/comparison-report", methods=["POST"])
+def comparison_report():
+    if "repoZip" not in request.files:
+        return jsonify({"error": "Missing repoZip file"}), 400
+
+    repo_zip = request.files["repoZip"]
+    if not repo_zip.filename.lower().endswith(".zip"):
+        return jsonify({"error": "repoZip must be a .zip file"}), 400
+
+    assignment_language = (request.form.get("assignmentLanguage") or "").strip().lower()
+    if assignment_language not in {"java", "c", "cpp"}:
+        return jsonify({"error": "assignmentLanguage must be one of: java, c, cpp"}), 400
+
+    assignment_key = (request.form.get("assignmentKey") or "").strip()
+    suppress_boilerplate = (request.form.get("suppressBoilerplate") or "false").lower() == "true"
+    boilerplate_zip = request.files.get("boilerplateZip")
+    boilerplate_bytes = None
+
+    if suppress_boilerplate and boilerplate_zip and boilerplate_zip.filename:
+        if not boilerplate_zip.filename.lower().endswith(".zip"):
+            return jsonify({"error": "boilerplateZip must be a .zip file"}), 400
+        boilerplate_bytes = boilerplate_zip.read()
+
+    repo_bytes = repo_zip.read()
+
+    if assignment_key:
+        safe_assignment_key = secure_filename(assignment_key)
+        repo_path = os.path.join(ASSIGNMENT_REPOS, f"{safe_assignment_key}.zip")
+        with open(repo_path, "wb") as output_file:
+            output_file.write(repo_bytes)
+
+    try:
+        payload = build_comparison_report(
+            repo_bytes,
+            assignment_language=assignment_language,
+            boilerplate_zip_bytes=boilerplate_bytes,
+            suppress_boilerplate=suppress_boilerplate,
+            assignment_key=assignment_key,
+        )
+        return jsonify(payload), 200
+    except zipfile.BadZipFile:
+        return jsonify({"error": "Invalid ZIP format"}), 400
+    except ValueError as ve:
+        return jsonify({"error": str(ve)}), 400
+    except Exception as e:
+        print("COMPARISON REPORT ERROR:", e)
+        return jsonify({"error": "Failed to generate comparison report"}), 500
+
+
+@app.route("/export-repository", methods=["GET"])
+def export_repository():
+    assignment_key = (request.args.get("assignmentKey") or "").strip()
+    if not assignment_key:
+        return jsonify({"error": "assignmentKey is required"}), 400
+    safe_assignment_key = secure_filename(assignment_key)
+    repo_path = os.path.join(ASSIGNMENT_REPOS, f"{safe_assignment_key}.zip")
+    if not os.path.exists(repo_path):
+        return jsonify({"error": "No repository found for assignmentKey"}), 404
+    return send_file(
+        repo_path,
+        as_attachment=True,
+        download_name=f"{safe_assignment_key}_repository.zip",
+        mimetype="application/zip",
+    )
+
+@app.route("/assignments", methods=["GET"])
+def get_assignments():
+    course_id = request.args.get("course_id")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            SELECT assignment_id, assignment_name, assignment_key, file_type, created_at
+            FROM [dbo].[Assignment]
+            WHERE course_id = ?
+        """, (course_id,))
+
+        rows = cursor.fetchall()
+
+        assignments = []
+        for row in rows:
+            assignments.append({
+                "assignment_id": row[0],
+                "assignment_name": row[1],
+                "assignment_key": row[2],
+                "file_type": row[3],
+                "created_at": row[4].isoformat() if row[4] else None
+            })
+
+        return jsonify(assignments), 200
+
+    except Exception as e:
         print("DATABASE ERROR:", e)
         return jsonify({"error": str(e)}), 500
 

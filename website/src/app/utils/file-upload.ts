@@ -17,6 +17,14 @@ export interface StudentSubmissionData {
   assignmentCode: string;
 }
 
+function getUploadEndpoint(): string {
+  const baseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim();
+  if (baseUrl) {
+    return `${baseUrl.replace(/\/$/, '')}/upload`;
+  }
+  return 'http://localhost:5000/upload';
+}
+
 /**
  * Uploads a student assignment using multipart/form-data
  * 
@@ -108,7 +116,7 @@ export async function uploadStudentAssignment(
       // Examples:
       // - Local development: 'http://localhost:3000/api/upload'
       // - Production: 'https://your-domain.com/api/upload'
-      const uploadEndpoint = "https://unliquescent-helen-snowier.ngrok-free.dev/upload";
+      const uploadEndpoint = getUploadEndpoint();
 
       // Open connection
       xhr.open('POST', uploadEndpoint, true);
@@ -150,7 +158,7 @@ export async function uploadStudentAssignmentFetch(
     formData.append('submissionTime', new Date().toISOString());
 
     // IMPORTANT: Replace with your actual backend endpoint
-    const uploadEndpoint = "https://unliquescent-helen-snowier.ngrok-free.dev/upload";
+    const uploadEndpoint = getUploadEndpoint();
 
     const response = await fetch(uploadEndpoint, {
       method: "POST",

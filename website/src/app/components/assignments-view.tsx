@@ -7,6 +7,14 @@ interface AssignmentsViewProps {
   selectedAssignment: string;
 }
 
+const getCreateAssignmentEndpoint = () => {
+  const baseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim();
+  if (baseUrl) {
+    return `${baseUrl.replace(/\/$/, '')}/create_assignment`;
+  }
+  return 'http://localhost:5000/create_assignment';
+};
+
 // Function to generate a random 12-character code
 const generateCode = () => {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -35,13 +43,33 @@ const CS201_INITIAL_ASSIGNMENTS = [
 ];
 
 export function AssignmentsView({ selectedCourse }: AssignmentsViewProps) {
-  const initialAssignments = selectedCourse === 'CS201' ? CS201_INITIAL_ASSIGNMENTS : CS101_INITIAL_ASSIGNMENTS;
-  const [assignments, setAssignments] = useState(initialAssignments);
+  const [assignments, setAssignments] = useState<any[]>([]);
 
-  useEffect(() => {
-    const newAssignments = selectedCourse === 'CS201' ? CS201_INITIAL_ASSIGNMENTS : CS101_INITIAL_ASSIGNMENTS;
-    setAssignments(newAssignments);
-  }, [selectedCourse]);
+useEffect(() => {
+  const fetchAssignments = async () => {
+    try {
+      const response = await fetch(
+        `https://unliquescent-helen-snowier.ngrok-free.dev/assignments?course_id=${selectedCourse}`
+      );
+
+      const data = await response.json();
+
+      const formatted = data.map((a: any) => ({
+        id: a.assignment_id?.toString() || a.id,
+        name: a.assignment_name,
+        code: a.assignment_key,
+        allowedFiles: [a.file_type], // wrap in array
+        createdDate: a.created_at?.split("T")[0],
+      }));
+
+      setAssignments(formatted);
+    } catch (err) {
+      console.error("Failed to fetch assignments:", err);
+    }
+  };
+
+  fetchAssignments();
+}, [selectedCourse]);
 
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newAssignmentName, setNewAssignmentName] = useState('');
@@ -58,7 +86,7 @@ export function AssignmentsView({ selectedCourse }: AssignmentsViewProps) {
     const generatedCode = generateCode();
 
     try {
-      const response = await fetch('https://unliquescent-helen-snowier.ngrok-free.dev/create_assignment', {
+      const response = await fetch(getCreateAssignmentEndpoint(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -86,7 +114,7 @@ export function AssignmentsView({ selectedCourse }: AssignmentsViewProps) {
         createdDate: new Date().toISOString().split('T')[0],
       };
       setAssignments(prev => [...prev, newAssignment]);
-
+      
       setNewAssignmentName('');
       setSelectedFileType(null);
       setIsCreatingNew(false);
