@@ -239,7 +239,7 @@ useEffect(() => {
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex gap-2">
-                          {assignment.allowedFiles.map(fileType => (
+                          {assignment.allowedFiles.map((fileType: string) => (
                             <span
                               key={fileType}
                               className="bg-[#cc0000] text-[#fffdde] px-2 py-1 rounded text-xs font-semibold"

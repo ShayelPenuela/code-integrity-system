@@ -11,6 +11,7 @@ import sys
 import hashlib
 import hmac
 import json
+from pathlib import Path
 
 # Ensure we always import the local comparison_service module from DB_files.
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
