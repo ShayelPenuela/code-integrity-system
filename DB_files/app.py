@@ -536,6 +536,22 @@ def comparison_report():
             suppress_boilerplate=suppress_boilerplate,
             assignment_key=assignment_key,
         )
+
+        # ✅ SAVE TO DB
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+        INSERT INTO comparison_reports (assignment_key, result_json, created_at)
+        VALUES (%s, %s, NOW())
+        """, (
+        assignment_key,
+        json.dumps(payload)
+        ))
+
+        conn.commit()
+        cursor.close()
+        conn.close()
+
         return jsonify(payload), 200
     except zipfile.BadZipFile:
         return jsonify({"error": "Invalid ZIP format"}), 400
