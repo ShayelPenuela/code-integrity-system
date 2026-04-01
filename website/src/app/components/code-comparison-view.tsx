@@ -104,6 +104,10 @@ const explainSignalMix = (pair: { similarity: number; fingerprint_similarity: nu
 };
 
 export function CodeComparisonView({ selectedCourse, selectedAssignment, report }: CodeComparisonViewProps) {
+    const reportPairs: ComparisonPair[] = Array.isArray((report as { pairs?: unknown } | null)?.pairs)
+      ? ((report as { pairs: ComparisonPair[] }).pairs || [])
+      : [];
+
   const [showRealIdentity, setShowRealIdentity] = useState(false);
   const [showScoreReport, setShowScoreReport] = useState(false);
   const [selectedPairId, setSelectedPairId] = useState<string>('');
@@ -122,16 +126,16 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
 
   const filteredPairs = useMemo(() => {
     if (!report) return [];
-    const thresholded = report.pairs.filter((pair) => riskScore(pair) >= minimumRiskScore);
+    const thresholded = reportPairs.filter((pair) => riskScore(pair) >= minimumRiskScore);
     return topN > 0 ? thresholded.slice(0, topN) : thresholded;
-  }, [report, minimumRiskScore, topN]);
+  }, [report, reportPairs, minimumRiskScore, topN]);
 
   const evidenceSummary = useMemo(() => {
-    if (!report || report.pairs.length === 0) {
+    if (!report || reportPairs.length === 0) {
       return { averageRisk: 0, highRisk: 0, visible: 0, totalBlocks: 0 };
     }
-    const averageRisk = report.pairs.reduce((acc, pair) => acc + riskScore(pair), 0) / report.pairs.length;
-    const highRisk = report.pairs.filter((pair) => riskScore(pair) >= 60).length;
+    const averageRisk = reportPairs.reduce((acc, pair) => acc + riskScore(pair), 0) / reportPairs.length;
+    const highRisk = reportPairs.filter((pair) => riskScore(pair) >= 60).length;
     const totalBlocks = filteredPairs.reduce((acc, pair) => {
       const pairBlocks = pair.matched_file_pairs.reduce((fileAcc, filePair) => fileAcc + filePair.block_count, 0);
       return acc + pairBlocks;
@@ -142,7 +146,7 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
       visible: filteredPairs.length,
       totalBlocks,
     };
-  }, [report, filteredPairs]);
+  }, [report, reportPairs, filteredPairs]);
 
   useEffect(() => {
     if (!report || filteredPairs.length === 0) {
@@ -179,55 +183,6 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
 
   const leftPlagiarizedLines = Object.keys(leftBlockMap).map((x) => Number(x));
   const rightPlagiarizedLines = Object.keys(rightBlockMap).map((x) => Number(x));
-
-  const downloadComparisonCsv = () => {
-    if (!report || report.pairs.length === 0) {
-      return;
-    }
-
-    const header = [
-      'rank',
-      'student_a',
-      'student_b',
-      'overall_score_percent',
-      'top_file_a',
-      'top_file_b',
-      'top_file_score_percent',
-      'matched_blocks',
-      'interpretation',
-    ];
-
-    const rows = report.pairs.map((pair, index) => {
-      const topFile = pair.matched_file_pairs[0];
-      return [
-        index + 1,
-        pair.student_a.real_id || pair.student_a.hash_id,
-        pair.student_b.real_id || pair.student_b.hash_id,
-        riskScore(pair).toFixed(2),
-        topFile?.file_a || '',
-        topFile?.file_b || '',
-        topFile ? riskScore(topFile).toFixed(2) : '',
-        topFile?.block_count ?? 0,
-        scoreInterpretation(riskScore(pair)).label,
-      ];
-    });
-
-    const csv = [
-      header.map(csvEscape).join(','),
-      ...rows.map((row) => row.map(csvEscape).join(',')),
-    ].join('\n');
-
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    const safeAssignment = (report.assignment_key || `${selectedCourse}_${selectedAssignment}`).replace(/[^a-zA-Z0-9_-]+/g, '_');
-    anchor.href = url;
-    anchor.download = `${safeAssignment}_comparison_summary.csv`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    URL.revokeObjectURL(url);
-  };
 
   const downloadDetailedCsv = () => {
     if (!report || report.pairs.length === 0) {
@@ -506,16 +461,10 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
                 </div>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={downloadComparisonCsv}
-                    className="px-3 py-1 rounded bg-[#8f0000] text-[#fffdde] font-semibold"
-                  >
-                    Download Summary CSV
-                  </button>
-                  <button
                     onClick={downloadDetailedCsv}
                     className="px-3 py-1 rounded bg-[#6b0000] text-[#fffdde] font-semibold"
                   >
-                    Download Detailed CSV
+                    Download CSV
                   </button>
                   {report.assignment_key && (
                     <a
@@ -523,8 +472,9 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
                       target="_blank"
                       rel="noreferrer"
                       className="px-3 py-1 rounded bg-[#cc0000] text-[#fffdde] font-semibold"
+                      title="Download the uploaded repository ZIP for this assignment key"
                     >
-                      Export Repository
+                      Download Uploaded ZIP
                     </a>
                   )}
                 </div>

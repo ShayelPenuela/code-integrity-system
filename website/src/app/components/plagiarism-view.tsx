@@ -9,6 +9,12 @@ interface PlagiarismViewProps {
   onReportReady: (report: ComparisonReport) => void;
 }
 
+const isComparisonReport = (value: unknown): value is ComparisonReport => {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as { pairs?: unknown; generated_at?: unknown };
+  return Array.isArray(candidate.pairs) && typeof candidate.generated_at === 'string';
+};
+
 export function PlagiarismView({ selectedCourse, selectedAssignment, onReportReady }: PlagiarismViewProps) {
   const [currentYearAssignment, setCurrentYearAssignment] = useState('1');
   const [uploadedFiles, setUploadedFiles] = useState<Array<{ name: string; file: File }>>([]);
@@ -16,7 +22,6 @@ export function PlagiarismView({ selectedCourse, selectedAssignment, onReportRea
   const [assignmentLanguage, setAssignmentLanguage] = useState<'java' | 'c' | 'cpp'>('java');
   const [assignmentKey, setAssignmentKey] = useState('');
   const [suppressBoilerplate, setSuppressBoilerplate] = useState(false);
-  const [sendEmail, setSendEmail] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
 
   useEffect(() => {
@@ -87,13 +92,25 @@ const handleStartComparison = async () => {
       body: formData,
     });
 
-    const result: ComparisonReport | { error?: string } = await response.json();
+    const result: ComparisonReport | { error?: string; failed_count?: number; failed_submissions?: Array<{ reason?: string }> } = await response.json();
 
     if (!response.ok) {
       throw new Error((result as { error?: string }).error || "Comparison failed");
     }
 
-    onReportReady(result as ComparisonReport);
+    if (!isComparisonReport(result)) {
+      const fallback = result as { failed_count?: number; failed_submissions?: Array<{ reason?: string }> };
+      const reasons = (fallback.failed_submissions || [])
+        .map((item) => item.reason)
+        .filter(Boolean)
+        .slice(0, 3)
+        .join('\n- ');
+      const detail = reasons ? `\nTop failure reasons:\n- ${reasons}` : '';
+      alert(`Upload finished but no comparison report was returned.${detail}\n\nThis usually means invalid student zip contents or a backend endpoint mismatch.`);
+      return;
+    }
+
+    onReportReady(result);
     alert("Report generated. Opening Code Comparison view.");
 
   } catch (error) {
@@ -221,7 +238,7 @@ const handleStartComparison = async () => {
           <div>
             <h3 className="text-xl font-bold text-[#1a1a1a] mb-4">Assignment Key</h3>
             <p className="text-[#1a1a1a]/70 mb-4">
-              Used to export the uploaded repository later for TA/instructor access.
+              A label for this upload (example: CS101-A1). Use the same key later to download this repository again.
             </p>
             <div className="flex gap-3 items-center">
               <input
@@ -239,15 +256,15 @@ const handleStartComparison = async () => {
                     ? 'bg-[#cc0000] text-[#fffdde] hover:bg-[#dd1111]'
                     : 'bg-[#b97c7c] text-[#fffdde] pointer-events-none'
                 }`}
-                title="Download previously uploaded repository for this assignment key"
+                title="Download the repository ZIP previously uploaded under this assignment key"
               >
-                Download Repo
+                Download Uploaded ZIP
               </a>
             </div>
           </div>
 
           <div>
-            <h3 className="text-xl font-bold text-[#1a1a1a] mb-4">Boilerplate Suppression (Optional)</h3>
+            <h3 className="text-xl font-bold text-[#1a1a1a] mb-4">Starter Code Filter (Optional)</h3>
             <label className="flex items-center gap-3 cursor-pointer mb-4">
               <input
                 type="checkbox"
@@ -255,7 +272,7 @@ const handleStartComparison = async () => {
                 onChange={(e) => setSuppressBoilerplate(e.target.checked)}
                 className="w-5 h-5 text-[#cc0000] border-[#cc0000]"
               />
-              <span className="text-[#1a1a1a] font-medium">Exclude known boilerplate code from similarity scoring</span>
+              <span className="text-[#1a1a1a] font-medium">Ignore starter/template code when calculating similarity</span>
             </label>
 
             <label
@@ -266,8 +283,8 @@ const handleStartComparison = async () => {
                   : 'border-[#999] bg-[#f7f5e5] opacity-70 cursor-not-allowed'
               }`}
             >
-              <p className="text-[#1a1a1a] font-semibold">Upload boilerplate .zip (optional)</p>
-              <p className="text-[#1a1a1a]/60 text-sm">Can contain source files directly or nested zips.</p>
+              <p className="text-[#1a1a1a] font-semibold">Upload starter code .zip (optional)</p>
+              <p className="text-[#1a1a1a]/60 text-sm">Include the files students were given as starter/template code.</p>
               <input
                 id="boilerplate-upload"
                 type="file"
@@ -282,23 +299,8 @@ const handleStartComparison = async () => {
               />
             </label>
             {boilerplateZip && (
-              <p className="text-[#1a1a1a]/80 mt-2 text-sm">Selected: {boilerplateZip.name}</p>
+              <p className="text-[#1a1a1a]/80 mt-2 text-sm">Starter code selected: {boilerplateZip.name}</p>
             )}
-          </div>
-
-          {/* Email Notification Checkbox */}
-          <div>
-            <label className="flex items-center gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={sendEmail}
-                onChange={(e) => setSendEmail(e.target.checked)}
-                className="w-6 h-6 text-[#cc0000] border-[#cc0000] rounded focus:ring-[#cc0000]"
-              />
-              <span className="text-[#1a1a1a] font-medium text-lg">
-                Send me an email when the comparison is finished
-              </span>
-            </label>
           </div>
 
           {/* Start Comparison Button */}
