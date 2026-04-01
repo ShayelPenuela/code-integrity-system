@@ -11,6 +11,7 @@ import tokenizer
 import html
 from pathlib import Path
 import language
+import tempfile
 from typing import Set, List
 def anonymize_identifier(filename): # Defines a function that takes a filename and returns an anonymized string
     # Creates an MD5 hash object
@@ -104,6 +105,60 @@ def _load_explicit_boilergrams(base_dir: Path, files: List[str]) -> Set[str]:
         except Exception:
             continue
     return grams
+
+def preprocess_submission_zip(zip_path):
+    config = {}
+    try:
+        cfg_path = os.path.join(os.path.dirname(__file__), 'assignment.json')
+        if os.path.exists(cfg_path):
+            with open(cfg_path, 'r', encoding='utf-8-sig') as fh:
+                config = json.load(fh)
+    except Exception:
+        config = {}
+
+    lang_cfg = (config.get('language') or '').lower()
+    allowed_by_lang = {
+        'java': ('.java',),
+        'c': ('.c', '.h'),
+        'cpp': ('.cpp', '.cc', '.cxx', '.hpp', '.hxx', '.hh', '.h'),
+    }
+    default_exts = ('.c', '.cpp', '.java')
+    allowed_exts = allowed_by_lang.get(lang_cfg, default_exts)
+
+    valid_files = []
+    cleaned_units = []
+
+    with zipfile.ZipFile(zip_path, 'r') as archive:
+        for archived_filename in archive.namelist():
+            if not archived_filename.endswith(allowed_exts):
+                continue
+
+            with archive.open(archived_filename) as archived_file:
+                archived_bytes = archived_file.read()
+                archived_content = archived_bytes.decode('utf-8', errors='ignore')
+
+            lang = language.detect_language(archived_filename, archived_bytes)
+            pre = tokenizer.preprocess_source(archived_content, lang)
+            tokens, _positions = tokenizer.tokenize(pre, lang)
+
+            valid_files.append(archived_filename)
+            cleaned_units.append({
+                "filename": archived_filename,
+                "token_count": len(tokens),
+                "cleaned_text": pre
+            })
+
+    combined_cleaned_text = "\n\n".join(
+        unit["cleaned_text"] for unit in cleaned_units
+    )
+
+    return {
+        "valid_files": valid_files,
+        "cleaned_units": cleaned_units,
+        "combined_cleaned_text": combined_cleaned_text
+    }
+
+
 def compare_all_in_zip(zip_repository_path, output_text_file, ngram_size=5, use_new_tokenizer=False): # Defines the new batch comparison function
     # Initializes a dictionary to store the n-grams for each file to avoid processing the same file twice
     file_data = {} 
