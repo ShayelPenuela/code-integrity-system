@@ -29,7 +29,7 @@ export function HomePage({ onStudentSignIn, onTeacherSignIn }: HomePageProps) {
               </div>
               <h2 className="text-2xl font-bold text-[#1a1a1a]">Student</h2>
               <p className="text-[#1a1a1a]/70 text-center">
-                Sign in to submit your assignments
+                Upload your assignment using your assignment key
               </p>
             </div>
           </button>

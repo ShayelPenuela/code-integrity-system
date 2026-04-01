@@ -208,3 +208,25 @@ __marimo__/
 
 # Files downloaded from 'npm install'
 website/node_modules/
+
+# Local IDE settings
+.vscode/
+
+# Generated local upload/storage artifacts
+student_uploads/
+teacher_uploads/
+
+# Generated test datasets and temporary reports
+test_data/
+test_data_multi/
+html_report/
+*_live_check.json
+e2e_*.json
+
+# Local one-off debug/test scripts
+debug_file_access.py
+test_boilerplate.py
+test_multi_boilerplate.py
+test_export.py
+create_boilerplate_test.py
+create_multi_student_test.py
