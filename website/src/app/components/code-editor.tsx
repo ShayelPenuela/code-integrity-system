@@ -4,6 +4,7 @@ import { getAssignmentContent } from '../utils/assignment-files';
 
 interface CodeEditorProps {
   fileName: string;
+  contentOverride?: string;
   initialContent?: string;
   onFileDrop?: (fileName: string) => void;
   editorId?: string;
@@ -13,6 +14,8 @@ interface CodeEditorProps {
   highlightedLines?: number[]; // Lines to highlight from other editor
   onLineClick?: (lineNumber: number) => void; // When a plagiarized line is clicked
   plagiarizedLines?: number[]; // Lines that are plagiarized in this file
+  blockHighlights?: Record<number, number>; // line -> block id for colorized matching blocks
+  matchIntensity?: 'high' | 'medium' | 'low';
 }
 
 // Move this function outside the component to avoid initialization issues
@@ -96,6 +99,7 @@ export default function Calculator() {
 
 export function CodeEditor({ 
   fileName, 
+  contentOverride,
   initialContent = '', 
   onFileDrop, 
   editorId, 
@@ -104,24 +108,36 @@ export function CodeEditor({
   otherFileName,
   highlightedLines = [],
   onLineClick,
-  plagiarizedLines = []
+  plagiarizedLines = [],
+  blockHighlights = {},
+  matchIntensity = 'high'
 }: CodeEditorProps) {
   // Get the actual content for the file or use default
   const actualContent = getAssignmentContent(fileName);
-  const [content, setContent] = useState(actualContent !== `// File not found: ${fileName}` ? actualContent : initialContent);
+  const [content, setContent] = useState(contentOverride || (actualContent !== `// File not found: ${fileName}` ? actualContent : initialContent));
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   // Update content when fileName changes
   const [currentFileName, setCurrentFileName] = useState(fileName);
   if (currentFileName !== fileName) {
     setCurrentFileName(fileName);
-    const newContent = getAssignmentContent(fileName);
-    if (newContent !== `// File not found: ${fileName}`) {
-      setContent(newContent);
+    if (contentOverride !== undefined) {
+      setContent(contentOverride);
     } else {
-      setContent(getDefaultContent(fileName));
+      const newContent = getAssignmentContent(fileName);
+      if (newContent !== `// File not found: ${fileName}`) {
+        setContent(newContent);
+      } else {
+        setContent(getDefaultContent(fileName));
+      }
     }
   }
+
+  useEffect(() => {
+    if (contentOverride !== undefined) {
+      setContent(contentOverride);
+    }
+  }, [contentOverride]);
 
   const [{ isOver }, drop] = useDrop(
     () => ({
@@ -150,6 +166,23 @@ export function CodeEditor({
   }, [highlightedLines]);
 
   const lines = content.split('\n');
+  const blockPalette = [
+    '34, 197, 94',
+    '59, 130, 246',
+    '234, 179, 8',
+    '239, 68, 68',
+    '168, 85, 247',
+    '14, 165, 233',
+    '16, 185, 129',
+    '249, 115, 22',
+    '236, 72, 153',
+    '132, 204, 22',
+  ];
+  const tintByIntensity = {
+    high: 'rgba(239, 68, 68, 0.26)',
+    medium: 'rgba(245, 158, 11, 0.24)',
+    low: 'rgba(59, 130, 246, 0.20)',
+  };
 
   return (
     <div className="h-full flex flex-col bg-[#fffdde]" ref={drop}>
@@ -180,6 +213,11 @@ export function CodeEditor({
                 const lineNumber = index + 1;
                 const isPlagiarized = plagiarizedLines.includes(lineNumber);
                 const isHighlighted = highlightedLines.includes(lineNumber);
+                const blockId = blockHighlights[lineNumber] || 0;
+                const blockColor = blockId > 0 ? tintByIntensity[matchIntensity] : '';
+                const blockAccent = blockId > 0
+                  ? `rgb(${blockPalette[(blockId - 1) % blockPalette.length]})`
+                  : '';
                 
                 return (
                   <div
@@ -190,14 +228,18 @@ export function CodeEditor({
                     } ${
                       isHighlighted ? 'bg-yellow-200 hover:bg-yellow-300' : ''
                     } ${
-                      isPlagiarized && !isHighlighted ? 'bg-red-50' : ''
+                      isPlagiarized && !isHighlighted && !blockId ? 'bg-red-50' : ''
                     }`}
                     onClick={() => {
                       if (isPlagiarized && onLineClick) {
                         onLineClick(lineNumber);
                       }
                     }}
-                    style={{ lineHeight: '1.6' }}
+                    style={{
+                      lineHeight: '1.6',
+                      backgroundColor: !isHighlighted && blockColor ? blockColor : undefined,
+                      boxShadow: !isHighlighted && blockAccent ? `inset 3px 0 0 ${blockAccent}` : undefined,
+                    }}
                   >
                     {/* Line number */}
                     <div 
@@ -208,6 +250,10 @@ export function CodeEditor({
                           ? 'bg-yellow-100 text-yellow-700 border-yellow-300'
                           : 'bg-[#f0edce] text-[#1a1a1a]/50 border-[#e0ddbe]'
                       }`}
+                      style={{
+                        backgroundColor: !isHighlighted && blockColor ? blockColor : undefined,
+                        boxShadow: !isHighlighted && blockAccent ? `inset 3px 0 0 ${blockAccent}` : undefined,
+                      }}
                     >
                       {lineNumber}
                     </div>

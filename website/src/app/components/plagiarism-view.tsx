@@ -1,17 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Play, Upload, X } from 'lucide-react';
 import { HelpButton } from './help-button';
+import { ComparisonReport } from '@/app/types/comparison';
 
 interface PlagiarismViewProps {
   selectedCourse: string;
   selectedAssignment: string;
+  onReportReady: (report: ComparisonReport) => void;
 }
 
-export function PlagiarismView({ selectedCourse, selectedAssignment }: PlagiarismViewProps) {
+export function PlagiarismView({ selectedCourse, selectedAssignment, onReportReady }: PlagiarismViewProps) {
   const [currentYearAssignment, setCurrentYearAssignment] = useState('1');
   const [uploadedFiles, setUploadedFiles] = useState<Array<{ name: string; file: File }>>([]);
+  const [boilerplateZip, setBoilerplateZip] = useState<File | null>(null);
+  const [assignmentLanguage, setAssignmentLanguage] = useState<'java' | 'c' | 'cpp'>('java');
+  const [assignmentKey, setAssignmentKey] = useState('');
+  const [suppressBoilerplate, setSuppressBoilerplate] = useState(false);
   const [sendEmail, setSendEmail] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
+
+  useEffect(() => {
+    const courseKey = selectedCourse.replace(/\s+/g, '-').toUpperCase();
+    setAssignmentKey(`${courseKey}-A${currentYearAssignment}`);
+  }, [selectedCourse, currentYearAssignment]);
 
   // Available assignments from current year (2026)
   const currentYearAssignments = [
@@ -31,20 +42,11 @@ export function PlagiarismView({ selectedCourse, selectedAssignment }: Plagiaris
           alert(`${file.name} is not a .zip file and will be skipped.`);
           return false;
         }
-        // Check if file already exists
-        const alreadyExists = uploadedFiles.some(f => f.name === file.name);
-        if (alreadyExists) {
-          alert(`${file.name} has already been uploaded.`);
-          return false;
-        }
         return true;
       });
 
       if (newFiles.length > 0) {
-        setUploadedFiles([
-          ...uploadedFiles,
-          ...newFiles.map(file => ({ name: file.name, file }))
-        ]);
+        setUploadedFiles([{ name: newFiles[0].name, file: newFiles[0] }]);
       }
     }
     // Reset the input so the same file can be uploaded again if removed
@@ -57,8 +59,13 @@ export function PlagiarismView({ selectedCourse, selectedAssignment }: Plagiaris
 
 // Connecting the plagiarism upload page to the database (sending files to app.py "plagiarism-upload" route).
 const handleStartComparison = async () => {
-  if (uploadedFiles.length === 0) {
-    alert("Please upload at least one .zip file.");
+  if (uploadedFiles.length !== 1) {
+    alert("Please upload exactly one assignment repository .zip file.");
+    return;
+  }
+
+  if (!assignmentKey.trim()) {
+    alert("Please provide an assignment key.");
     return;
   }
 
@@ -67,23 +74,27 @@ const handleStartComparison = async () => {
   try {
     const formData = new FormData();
 
-    uploadedFiles.forEach(({ file }) => {
-      formData.append("files", file);
-    });
+    formData.append("repoZip", uploadedFiles[0].file);
+    formData.append("assignmentLanguage", assignmentLanguage);
+    formData.append("assignmentKey", assignmentKey.trim());
+    formData.append("suppressBoilerplate", String(suppressBoilerplate));
+    if (suppressBoilerplate && boilerplateZip) {
+      formData.append("boilerplateZip", boilerplateZip);
+    }
 
-    const response = await fetch("http://localhost:5000/plagiarism-upload", {
+    const response = await fetch("http://localhost:5000/comparison-report", {
       method: "POST",
       body: formData,
     });
 
-    const result = await response.json();
+    const result: ComparisonReport | { error?: string } = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.error || "Upload failed");
+      throw new Error((result as { error?: string }).error || "Comparison failed");
     }
 
-    console.log(result);
-    alert("Files uploaded successfully. Plagiarism detection started!");
+    onReportReady(result as ComparisonReport);
+    alert("Report generated. Opening Code Comparison view.");
 
   } catch (error) {
     console.error(error);
@@ -124,11 +135,9 @@ const handleStartComparison = async () => {
 
           {/* Past Assignments File Upload */}
           <div>
-            <h3 className="text-xl font-bold text-[#1a1a1a] mb-4">
-              (Optional): Upload Past Assignments to Compare Against
-            </h3>
+            <h3 className="text-xl font-bold text-[#1a1a1a] mb-4">Upload Assignment Repository ZIP</h3>
             <p className="text-[#1a1a1a]/70 mb-4">
-              Upload .zip files containing past assignments to check for potential plagiarism.
+              Upload one outer .zip file that contains one .zip per student submission.
             </p>
 
             {/* File Upload Area */}
@@ -139,18 +148,15 @@ const handleStartComparison = async () => {
               >
                 <div className="flex flex-col items-center justify-center pt-5 pb-6">
                   <Upload size={32} className="text-[#cc0000] mb-2" />
-                  <p className="text-[#1a1a1a] font-semibold mb-1">
-                    Click to upload .zip files
-                  </p>
+                  <p className="text-[#1a1a1a] font-semibold mb-1">Click to upload assignment repository .zip</p>
                   <p className="text-[#1a1a1a]/60 text-sm">
-                    Only .zip files are accepted
+                    One file only. It should contain student zip submissions.
                   </p>
                 </div>
                 <input
                   id="file-upload"
                   type="file"
                   accept=".zip"
-                  multiple
                   onChange={handleFileUpload}
                   className="hidden"
                 />
@@ -160,7 +166,7 @@ const handleStartComparison = async () => {
             {/* List of Uploaded Files */}
             {uploadedFiles.length > 0 && (
               <div className="space-y-2">
-                <h4 className="font-semibold text-[#1a1a1a] mb-2">Uploaded Past Assignments:</h4>
+                <h4 className="font-semibold text-[#1a1a1a] mb-2">Uploaded Repository ZIP:</h4>
                 {uploadedFiles.map((file, index) => (
                   <div
                     key={index}
@@ -183,8 +189,100 @@ const handleStartComparison = async () => {
 
             {uploadedFiles.length === 0 && (
               <p className="text-[#1a1a1a]/50 italic">
-                No past assignments uploaded yet. Upload .zip files to compare against.
+                No repository zip uploaded yet.
               </p>
+            )}
+          </div>
+
+          <div>
+            <h3 className="text-xl font-bold text-[#1a1a1a] mb-4">Assignment Language (one language per assignment)</h3>
+            <p className="text-[#1a1a1a]/70 mb-4">Only files from this language are analyzed.</p>
+            <div className="flex gap-6">
+              {[
+                { id: 'java', label: 'Java (.java)' },
+                { id: 'c', label: 'C (.c/.h)' },
+                { id: 'cpp', label: 'C++ (.cpp/.hpp/.h)' },
+              ].map((option) => (
+                <label key={option.id} className="flex items-center gap-2 cursor-pointer text-[#1a1a1a]">
+                  <input
+                    type="radio"
+                    name="assignment-language"
+                    value={option.id}
+                    checked={assignmentLanguage === option.id}
+                    onChange={() => setAssignmentLanguage(option.id as 'java' | 'c' | 'cpp')}
+                    className="w-5 h-5 text-[#cc0000] border-[#cc0000]"
+                  />
+                  <span className="font-medium">{option.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-xl font-bold text-[#1a1a1a] mb-4">Assignment Key</h3>
+            <p className="text-[#1a1a1a]/70 mb-4">
+              Used to export the uploaded repository later for TA/instructor access.
+            </p>
+            <div className="flex gap-3 items-center">
+              <input
+                value={assignmentKey}
+                onChange={(e) => setAssignmentKey(e.target.value)}
+                placeholder="Example: CS101-A4"
+                className="flex-1 px-4 py-3 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000] text-lg bg-[#fffdde] text-[#1a1a1a]"
+              />
+              <a
+                href={`http://localhost:5000/export-repository?assignmentKey=${encodeURIComponent(assignmentKey.trim())}`}
+                target="_blank"
+                rel="noreferrer"
+                className={`px-4 py-3 rounded-lg font-semibold ${
+                  assignmentKey.trim()
+                    ? 'bg-[#cc0000] text-[#fffdde] hover:bg-[#dd1111]'
+                    : 'bg-[#b97c7c] text-[#fffdde] pointer-events-none'
+                }`}
+                title="Download previously uploaded repository for this assignment key"
+              >
+                Download Repo
+              </a>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-xl font-bold text-[#1a1a1a] mb-4">Boilerplate Suppression (Optional)</h3>
+            <label className="flex items-center gap-3 cursor-pointer mb-4">
+              <input
+                type="checkbox"
+                checked={suppressBoilerplate}
+                onChange={(e) => setSuppressBoilerplate(e.target.checked)}
+                className="w-5 h-5 text-[#cc0000] border-[#cc0000]"
+              />
+              <span className="text-[#1a1a1a] font-medium">Exclude known boilerplate code from similarity scoring</span>
+            </label>
+
+            <label
+              htmlFor="boilerplate-upload"
+              className={`flex flex-col items-center justify-center w-full h-28 border-2 border-dashed rounded-lg transition-colors ${
+                suppressBoilerplate
+                  ? 'border-[#cc0000] bg-[#f0edce] hover:bg-[#e0ddbe] cursor-pointer'
+                  : 'border-[#999] bg-[#f7f5e5] opacity-70 cursor-not-allowed'
+              }`}
+            >
+              <p className="text-[#1a1a1a] font-semibold">Upload boilerplate .zip (optional)</p>
+              <p className="text-[#1a1a1a]/60 text-sm">Can contain source files directly or nested zips.</p>
+              <input
+                id="boilerplate-upload"
+                type="file"
+                accept=".zip"
+                disabled={!suppressBoilerplate}
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  setBoilerplateZip(file);
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
+            </label>
+            {boilerplateZip && (
+              <p className="text-[#1a1a1a]/80 mt-2 text-sm">Selected: {boilerplateZip.name}</p>
             )}
           </div>
 
@@ -226,7 +324,7 @@ const handleStartComparison = async () => {
 
           {isRunning && (
             <p className="text-center text-[#1a1a1a]/70 text-sm">
-              This may take several minutes depending on the number of submissions...
+              This may take several minutes depending on class size and number of files...
             </p>
           )}
         </div>
@@ -246,7 +344,7 @@ const handleStartComparison = async () => {
               </div>
               <div>
                 <h3 className="font-bold text-lg mb-1">Upload Past Assignments (Optional)</h3>
-                <p>Upload .zip files containing past year assignments to compare against. This helps detect if current students copied from previous years. You can upload multiple files, and each will be compared against the current submissions.</p>
+                <p>Upload one outer assignment zip. Inside that zip, each student submission must be its own zip file.</p>
               </div>
               <div>
                 <h3 className="font-bold text-lg mb-1">Email Notification</h3>

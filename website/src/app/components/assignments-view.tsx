@@ -7,6 +7,14 @@ interface AssignmentsViewProps {
   selectedAssignment: string;
 }
 
+const getCreateAssignmentEndpoint = () => {
+  const baseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim();
+  if (baseUrl) {
+    return `${baseUrl.replace(/\/$/, '')}/create_assignment`;
+  }
+  return 'http://localhost:5000/create_assignment';
+};
+
 // Function to generate a random 12-character code
 const generateCode = () => {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -78,7 +86,7 @@ useEffect(() => {
     const generatedCode = generateCode();
 
     try {
-      const response = await fetch('https://unliquescent-helen-snowier.ngrok-free.dev/create_assignment', {
+      const response = await fetch(getCreateAssignmentEndpoint(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
