@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 from datetime import datetime, timezone
+from collections import deque
 
 import sys
 
@@ -33,6 +34,7 @@ class StudentFile:
     positions: List[Tuple[int, int, int]]
     grams: Set[str]
     spans: Dict[str, List[int]]
+    fingerprints: Set[int]
 
 
 @dataclass
@@ -52,6 +54,42 @@ def _build_ngram_index(tokens: List[str], n: int) -> Tuple[Set[str], Dict[str, L
         g = " ".join(tokens[i : i + n])
         spans.setdefault(g, []).append(i)
     return set(spans.keys()), spans
+
+
+def _hash_text_u64(value: str) -> int:
+    digest = hashlib.sha1(value.encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big", signed=False)
+
+
+def _winnow_fingerprints(tokens: List[str], k: int, window_size: int) -> Set[int]:
+    if k <= 0 or window_size <= 0 or len(tokens) < k:
+        return set()
+
+    kgram_hashes: List[int] = []
+    for i in range(0, len(tokens) - k + 1):
+        kgram_hashes.append(_hash_text_u64(" ".join(tokens[i : i + k])))
+
+    if not kgram_hashes:
+        return set()
+
+    if len(kgram_hashes) <= window_size:
+        return {min(kgram_hashes)}
+
+    fingerprints: Set[int] = set()
+    window: deque[Tuple[int, int]] = deque()
+
+    for i, h in enumerate(kgram_hashes):
+        while window and window[-1][0] >= h:
+            window.pop()
+        window.append((h, i))
+
+        if window and window[0][1] <= i - window_size:
+            window.popleft()
+
+        if i >= window_size - 1 and window:
+            fingerprints.add(window[0][0])
+
+    return fingerprints
 
 
 def _lines_from_starts(
@@ -116,7 +154,43 @@ def _map_segments_to_blocks(
     return left_map, right_map, blocks
 
 
-def _parse_student_zip(student_name: str, student_zip_bytes: bytes, lang: str, n: int) -> StudentSubmission:
+def _multi_signal_risk_score(
+    similarity: float,
+    fingerprint_similarity: float,
+    block_count: int,
+    matched_file_count: int,
+) -> float:
+    structure_signal = min(100.0, (block_count * 6.0) + (matched_file_count * 8.0))
+    risk_score = (0.5 * similarity) + (0.35 * fingerprint_similarity) + (0.15 * structure_signal)
+    return round(min(100.0, risk_score), 2)
+
+
+def _multi_signal_risk_breakdown(
+    similarity: float,
+    fingerprint_similarity: float,
+    block_count: int,
+    matched_file_count: int,
+) -> Dict[str, float]:
+    structure_signal = min(100.0, (block_count * 6.0) + (matched_file_count * 8.0))
+    similarity_component = 0.5 * similarity
+    fingerprint_component = 0.35 * fingerprint_similarity
+    structure_component = 0.15 * structure_signal
+    return {
+        "similarity_component": round(similarity_component, 2),
+        "fingerprint_component": round(fingerprint_component, 2),
+        "structure_component": round(structure_component, 2),
+        "structure_signal": round(structure_signal, 2),
+        "risk_score": round(min(100.0, similarity_component + fingerprint_component + structure_component), 2),
+    }
+
+
+def _parse_student_zip(
+    student_name: str,
+    student_zip_bytes: bytes,
+    lang: str,
+    n: int,
+    winnow_window_size: int,
+) -> StudentSubmission:
     files: List[StudentFile] = []
     allowed = ALLOWED_EXTENSIONS[lang]
 
@@ -136,6 +210,7 @@ def _parse_student_zip(student_name: str, student_zip_bytes: bytes, lang: str, n
             pre = tokenizer.preprocess_source(text, lang)
             tokens, positions = tokenizer.tokenize(pre, lang)
             grams, spans = _build_ngram_index(tokens, n)
+            fingerprints = _winnow_fingerprints(tokens, n, winnow_window_size)
             files.append(
                 StudentFile(
                     path=member,
@@ -144,6 +219,7 @@ def _parse_student_zip(student_name: str, student_zip_bytes: bytes, lang: str, n
                     positions=positions,
                     grams=grams,
                     spans=spans,
+                    fingerprints=fingerprints,
                 )
             )
 
@@ -189,10 +265,48 @@ def _collect_source_grams_from_zip_bytes(zip_bytes: bytes, lang: str, n: int) ->
     return grams
 
 
+def _collect_source_fingerprints_from_zip_bytes(
+    zip_bytes: bytes, lang: str, n: int, winnow_window_size: int
+) -> Set[int]:
+    fingerprints: Set[int] = set()
+    allowed = ALLOWED_EXTENSIONS[lang]
+
+    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as archive:
+        for member in archive.namelist():
+            if member.endswith("/"):
+                continue
+
+            data = archive.read(member)
+
+            if member.lower().endswith(".zip"):
+                try:
+                    fingerprints |= _collect_source_fingerprints_from_zip_bytes(
+                        data, lang, n, winnow_window_size
+                    )
+                except zipfile.BadZipFile:
+                    continue
+                continue
+
+            if not member.lower().endswith(allowed):
+                continue
+
+            detected = language.detect_language(member, data)
+            if detected and detected != lang:
+                continue
+
+            text = data.decode("utf-8", errors="ignore")
+            pre = tokenizer.preprocess_source(text, lang)
+            tokens, _positions = tokenizer.tokenize(pre, lang)
+            fingerprints |= _winnow_fingerprints(tokens, n, winnow_window_size)
+
+    return fingerprints
+
+
 def build_comparison_report(
     repo_zip_bytes: bytes,
     assignment_language: str,
     ngram_size: int = 5,
+    winnow_window_size: int = 4,
     boilerplate_zip_bytes: Optional[bytes] = None,
     suppress_boilerplate: bool = False,
     assignment_key: Optional[str] = None,
@@ -206,15 +320,20 @@ def build_comparison_report(
     skipped_invalid_student_zips = 0
     skipped_empty_submissions = 0
     explicit_boiler_grams: Set[str] = set()
+    explicit_boiler_fingerprints: Set[int] = set()
 
     if suppress_boilerplate and boilerplate_zip_bytes:
         try:
             explicit_boiler_grams = _collect_source_grams_from_zip_bytes(
                 boilerplate_zip_bytes, lang, ngram_size
             )
+            explicit_boiler_fingerprints = _collect_source_fingerprints_from_zip_bytes(
+                boilerplate_zip_bytes, lang, ngram_size, winnow_window_size
+            )
         except zipfile.BadZipFile:
             # Ignore malformed boilerplate zip and continue without explicit suppression.
             explicit_boiler_grams = set()
+            explicit_boiler_fingerprints = set()
 
     with zipfile.ZipFile(io.BytesIO(repo_zip_bytes), "r") as outer_zip:
         for member in outer_zip.namelist():
@@ -227,13 +346,22 @@ def build_comparison_report(
             student_zip_bytes = outer_zip.read(member)
             student_name = Path(member).stem
             try:
-                submission = _parse_student_zip(student_name, student_zip_bytes, lang, ngram_size)
+                submission = _parse_student_zip(
+                    student_name,
+                    student_zip_bytes,
+                    lang,
+                    ngram_size,
+                    winnow_window_size,
+                )
             except zipfile.BadZipFile:
                 skipped_invalid_student_zips += 1
                 continue
             if explicit_boiler_grams:
                 for f in submission.files:
                     f.grams = f.grams - explicit_boiler_grams
+            if explicit_boiler_fingerprints:
+                for f in submission.files:
+                    f.fingerprints = f.fingerprints - explicit_boiler_fingerprints
             if submission.files:
                 submissions.append(submission)
             else:
@@ -241,11 +369,15 @@ def build_comparison_report(
 
     # Aggregate per-student fingerprints across all files.
     student_grams: Dict[str, Set[str]] = {}
+    student_fingerprints: Dict[str, Set[int]] = {}
     for sub in submissions:
         merged: Set[str] = set()
+        merged_fp: Set[int] = set()
         for f in sub.files:
             merged |= f.grams
+            merged_fp |= f.fingerprints
         student_grams[sub.hash_id] = merged
+        student_fingerprints[sub.hash_id] = merged_fp
 
     pairs: List[Dict] = []
     id_to_sub = {s.hash_id: s for s in submissions}
@@ -257,6 +389,12 @@ def build_comparison_report(
         union = left_set | right_set
         overall_similarity = (len(inter) / len(union) * 100.0) if union else 0.0
 
+        left_fp = student_fingerprints.get(left_id, set())
+        right_fp = student_fingerprints.get(right_id, set())
+        inter_fp = left_fp & right_fp
+        union_fp = left_fp | right_fp
+        overall_fingerprint_similarity = (len(inter_fp) / len(union_fp) * 100.0) if union_fp else 0.0
+
         left_sub = id_to_sub[left_id]
         right_sub = id_to_sub[right_id]
 
@@ -266,6 +404,11 @@ def build_comparison_report(
                 inter_file = left_file.grams & right_file.grams
                 union_file = left_file.grams | right_file.grams
                 file_similarity = (len(inter_file) / len(union_file) * 100.0) if union_file else 0.0
+                inter_file_fp = left_file.fingerprints & right_file.fingerprints
+                union_file_fp = left_file.fingerprints | right_file.fingerprints
+                file_fingerprint_similarity = (
+                    len(inter_file_fp) / len(union_file_fp) * 100.0
+                ) if union_file_fp else 0.0
                 if file_similarity <= 0:
                     continue
 
@@ -286,6 +429,19 @@ def build_comparison_report(
                         "file_a": left_file.path,
                         "file_b": right_file.path,
                         "similarity": round(file_similarity, 2),
+                        "fingerprint_similarity": round(file_fingerprint_similarity, 2),
+                        "risk_score": _multi_signal_risk_score(
+                            file_similarity,
+                            file_fingerprint_similarity,
+                            len(blocks),
+                            1,
+                        ),
+                        "risk_breakdown": _multi_signal_risk_breakdown(
+                            file_similarity,
+                            file_fingerprint_similarity,
+                            len(blocks),
+                            1,
+                        ),
                         "block_count": len(blocks),
                         "matched_blocks": blocks,
                         "left": {
@@ -299,7 +455,15 @@ def build_comparison_report(
                     }
                 )
 
-        matched_file_pairs.sort(key=lambda x: x["similarity"], reverse=True)
+        matched_file_pairs.sort(key=lambda x: x["risk_score"], reverse=True)
+
+        pair_block_count = sum(file_pair["block_count"] for file_pair in matched_file_pairs)
+        pair_risk_score = _multi_signal_risk_score(
+            overall_similarity,
+            overall_fingerprint_similarity,
+            pair_block_count,
+            len(matched_file_pairs),
+        )
 
         pairs.append(
             {
@@ -313,11 +477,19 @@ def build_comparison_report(
                     "real_id": right_sub.student_id,
                 },
                 "similarity": round(overall_similarity, 2),
+                "fingerprint_similarity": round(overall_fingerprint_similarity, 2),
+                "risk_score": pair_risk_score,
+                "risk_breakdown": _multi_signal_risk_breakdown(
+                    overall_similarity,
+                    overall_fingerprint_similarity,
+                    pair_block_count,
+                    len(matched_file_pairs),
+                ),
                 "matched_file_pairs": matched_file_pairs[:12],
             }
         )
 
-    pairs.sort(key=lambda x: x["similarity"], reverse=True)
+    pairs.sort(key=lambda x: x["risk_score"], reverse=True)
 
     return {
         "assignment_key": assignment_key or "",

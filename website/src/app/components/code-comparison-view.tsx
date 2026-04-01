@@ -52,39 +52,92 @@ const similarityBucket = (score: number): 'high' | 'medium' | 'low' => {
   return 'low';
 };
 
+const riskScore = (score: { risk_score?: number; similarity: number }) => score.risk_score ?? score.similarity;
+
+const csvEscape = (value: string | number) => {
+  const text = String(value ?? '');
+  if (text.includes(',') || text.includes('"') || text.includes('\n')) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+};
+
+const scoreInterpretation = (risk: number) => {
+  if (risk >= 85) {
+    return {
+      label: 'High-confidence match',
+      detail: 'Multiple signals are aligned. This is the kind of result a TA should review first.',
+    };
+  }
+  if (risk >= 70) {
+    return {
+      label: 'Strong match',
+      detail: 'The code looks substantially related, with more than one signal supporting the match.',
+    };
+  }
+  if (risk >= 50) {
+    return {
+      label: 'Moderate risk',
+      detail: 'There is meaningful overlap, but the evidence is mixed and should be read with context.',
+    };
+  }
+  if (risk >= 30) {
+    return {
+      label: 'Low-to-moderate risk',
+      detail: 'Some shared structure exists, but this may still be normal template or helper reuse.',
+    };
+  }
+  return {
+    label: 'Low risk',
+    detail: 'The overlap looks limited and is less likely to indicate copying on its own.',
+  };
+};
+
+const explainSignalMix = (pair: { similarity: number; fingerprint_similarity: number; risk_breakdown?: { similarity_component: number; fingerprint_component: number; structure_component: number } }) => {
+  const components = [
+    { name: 'SIM', value: pair.similarity },
+    { name: 'FP', value: pair.fingerprint_similarity },
+    { name: 'STRUCT', value: pair.risk_breakdown?.structure_component ?? 0 },
+  ];
+  const strongest = components.reduce((best, current) => (current.value > best.value ? current : best), components[0]);
+  return strongest.name;
+};
+
 export function CodeComparisonView({ selectedCourse, selectedAssignment, report }: CodeComparisonViewProps) {
   const [showRealIdentity, setShowRealIdentity] = useState(false);
+  const [showScoreReport, setShowScoreReport] = useState(false);
   const [selectedPairId, setSelectedPairId] = useState<string>('');
   const [selectedMatchedFileIndex, setSelectedMatchedFileIndex] = useState(0);
-  const [minimumSimilarity, setMinimumSimilarity] = useState(0);
+  const [minimumRiskScore, setMinimumRiskScore] = useState(0);
   const [topN, setTopN] = useState(50);
 
   useEffect(() => {
     if (!report) return;
-    setMinimumSimilarity(0);
+    setMinimumRiskScore(0);
     setTopN(50);
     setSelectedPairId('');
     setSelectedMatchedFileIndex(0);
+    setShowScoreReport(false);
   }, [report?.generated_at]);
 
   const filteredPairs = useMemo(() => {
     if (!report) return [];
-    const thresholded = report.pairs.filter((pair) => pair.similarity >= minimumSimilarity);
+    const thresholded = report.pairs.filter((pair) => riskScore(pair) >= minimumRiskScore);
     return topN > 0 ? thresholded.slice(0, topN) : thresholded;
-  }, [report, minimumSimilarity, topN]);
+  }, [report, minimumRiskScore, topN]);
 
   const evidenceSummary = useMemo(() => {
     if (!report || report.pairs.length === 0) {
-      return { average: 0, highRisk: 0, visible: 0, totalBlocks: 0 };
+      return { averageRisk: 0, highRisk: 0, visible: 0, totalBlocks: 0 };
     }
-    const average = report.pairs.reduce((acc, pair) => acc + pair.similarity, 0) / report.pairs.length;
-    const highRisk = report.pairs.filter((pair) => pair.similarity >= 60).length;
+    const averageRisk = report.pairs.reduce((acc, pair) => acc + riskScore(pair), 0) / report.pairs.length;
+    const highRisk = report.pairs.filter((pair) => riskScore(pair) >= 60).length;
     const totalBlocks = filteredPairs.reduce((acc, pair) => {
       const pairBlocks = pair.matched_file_pairs.reduce((fileAcc, filePair) => fileAcc + filePair.block_count, 0);
       return acc + pairBlocks;
     }, 0);
     return {
-      average,
+      averageRisk,
       highRisk,
       visible: filteredPairs.length,
       totalBlocks,
@@ -117,13 +170,125 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
     return selectedPair.matched_file_pairs[selectedMatchedFileIndex] || selectedPair.matched_file_pairs[0];
   }, [selectedPair, selectedMatchedFileIndex]);
 
-  const selectedFileIntensity = selectedFilePair ? similarityBucket(selectedFilePair.similarity) : 'low';
+  const selectedFileIntensity = selectedFilePair ? similarityBucket(riskScore(selectedFilePair)) : 'low';
+  const selectedPairInterpretation = selectedPair ? scoreInterpretation(selectedPair.risk_score) : null;
+  const selectedFileInterpretation = selectedFilePair ? scoreInterpretation(selectedFilePair.risk_score) : null;
 
   const leftBlockMap = selectedFilePair ? toLineBlockMap(selectedFilePair.left.line_block_map) : {};
   const rightBlockMap = selectedFilePair ? toLineBlockMap(selectedFilePair.right.line_block_map) : {};
 
   const leftPlagiarizedLines = Object.keys(leftBlockMap).map((x) => Number(x));
   const rightPlagiarizedLines = Object.keys(rightBlockMap).map((x) => Number(x));
+
+  const downloadComparisonCsv = () => {
+    if (!report || report.pairs.length === 0) {
+      return;
+    }
+
+    const header = [
+      'rank',
+      'student_a',
+      'student_b',
+      'overall_score_percent',
+      'top_file_a',
+      'top_file_b',
+      'top_file_score_percent',
+      'matched_blocks',
+      'interpretation',
+    ];
+
+    const rows = report.pairs.map((pair, index) => {
+      const topFile = pair.matched_file_pairs[0];
+      return [
+        index + 1,
+        pair.student_a.real_id || pair.student_a.hash_id,
+        pair.student_b.real_id || pair.student_b.hash_id,
+        riskScore(pair).toFixed(2),
+        topFile?.file_a || '',
+        topFile?.file_b || '',
+        topFile ? riskScore(topFile).toFixed(2) : '',
+        topFile?.block_count ?? 0,
+        scoreInterpretation(riskScore(pair)).label,
+      ];
+    });
+
+    const csv = [
+      header.map(csvEscape).join(','),
+      ...rows.map((row) => row.map(csvEscape).join(',')),
+    ].join('\n');
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    const safeAssignment = (report.assignment_key || `${selectedCourse}_${selectedAssignment}`).replace(/[^a-zA-Z0-9_-]+/g, '_');
+    anchor.href = url;
+    anchor.download = `${safeAssignment}_comparison_summary.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadDetailedCsv = () => {
+    if (!report || report.pairs.length === 0) {
+      return;
+    }
+
+    const header = [
+      'pair_rank',
+      'file_rank_within_pair',
+      'student_a',
+      'student_b',
+      'pair_overall_score_percent',
+      'file_a',
+      'file_b',
+      'file_score_percent',
+      'matched_blocks',
+      'text_overlap_component',
+      'pattern_overlap_component',
+      'block_overlap_component',
+      'block_signal',
+      'interpretation',
+    ];
+
+    const rows: Array<Array<string | number>> = [];
+    report.pairs.forEach((pair, pairIndex) => {
+      pair.matched_file_pairs.forEach((filePair, fileIndex) => {
+        rows.push([
+          pairIndex + 1,
+          fileIndex + 1,
+          pair.student_a.real_id || pair.student_a.hash_id,
+          pair.student_b.real_id || pair.student_b.hash_id,
+          riskScore(pair).toFixed(2),
+          filePair.file_a,
+          filePair.file_b,
+          riskScore(filePair).toFixed(2),
+          filePair.block_count,
+          filePair.risk_breakdown.similarity_component.toFixed(2),
+          filePair.risk_breakdown.fingerprint_component.toFixed(2),
+          filePair.risk_breakdown.structure_component.toFixed(2),
+          filePair.risk_breakdown.structure_signal.toFixed(2),
+          scoreInterpretation(riskScore(filePair)).label,
+        ]);
+      });
+    });
+
+    const csv = [
+      header.map(csvEscape).join(','),
+      ...rows.map((row) => row.map(csvEscape).join(',')),
+    ].join('\n');
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    const safeAssignment = (report.assignment_key || `${selectedCourse}_${selectedAssignment}`).replace(/[^a-zA-Z0-9_-]+/g, '_');
+    anchor.href = url;
+    anchor.download = `${safeAssignment}_comparison_detailed.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  };
 
   if (!report) {
     return (
@@ -166,16 +331,16 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
                   <div className="flex gap-2">
                     <button
                       onClick={() => {
-                        setMinimumSimilarity(60);
+                        setMinimumRiskScore(60);
                         setTopN(50);
                       }}
                       className="px-2 py-1 text-xs rounded bg-[#cc0000] text-[#fffdde] font-semibold"
                     >
-                      High Risk Only (&gt;=60%)
+                      High Risk Only (&gt;=60)
                     </button>
                     <button
                       onClick={() => {
-                        setMinimumSimilarity(60);
+                        setMinimumRiskScore(60);
                         setTopN(20);
                       }}
                       className="px-2 py-1 text-xs rounded bg-[#8f0000] text-[#fffdde] font-semibold"
@@ -184,16 +349,16 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
                     </button>
                     <button
                       onClick={() => {
-                        setMinimumSimilarity(30);
+                        setMinimumRiskScore(30);
                         setTopN(100);
                       }}
                       className="px-2 py-1 text-xs rounded bg-[#b85c00] text-[#fffdde] font-semibold"
                     >
-                      Medium+ (&gt;=30%)
+                      Medium+ (&gt;=30)
                     </button>
                     <button
                       onClick={() => {
-                        setMinimumSimilarity(0);
+                        setMinimumRiskScore(0);
                         setTopN(50);
                       }}
                       className="px-2 py-1 text-xs rounded bg-[#f0edce] border border-[#cc0000] text-[#1a1a1a] font-semibold"
@@ -202,24 +367,28 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
                     </button>
                   </div>
                   <label className="block text-xs text-[#1a1a1a]/70">
-                    Minimum Similarity: {minimumSimilarity}%
+                    Minimum score: {minimumRiskScore}%
                   </label>
                   <input
                     type="range"
                     min={0}
                     max={100}
-                    value={minimumSimilarity}
-                    onChange={(e) => setMinimumSimilarity(Number(e.target.value))}
+                    value={minimumRiskScore}
+                    onChange={(e) => setMinimumRiskScore(Number(e.target.value))}
                     className="w-full"
                   />
                   <label className="block text-xs text-[#1a1a1a]/70">Top N Pairs</label>
                   <select
                     value={topN}
                     onChange={(e) => setTopN(Number(e.target.value))}
-                    className="w-full bg-[#f0edce] border border-[#cc0000] rounded px-2 py-1 text-sm"
+                    className="w-full bg-[#fffdde] border border-[#cc0000] rounded px-2 py-1 text-sm text-[#1a1a1a]"
                   >
                     {[10, 25, 50, 100, 0].map((count) => (
-                      <option key={count} value={count}>
+                      <option
+                        key={count}
+                        value={count}
+                        style={{ backgroundColor: '#fffdde', color: '#1a1a1a' }}
+                      >
                         {count === 0 ? 'All' : count}
                       </option>
                     ))}
@@ -244,7 +413,8 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
                       {(showRealIdentity ? pair.student_a.real_id : pair.student_a.hash_id)} vs{' '}
                       {(showRealIdentity ? pair.student_b.real_id : pair.student_b.hash_id)}
                     </div>
-                    <div className="text-xs text-[#cc0000] font-bold mt-1">{pair.similarity.toFixed(2)}%</div>
+                    <div className="text-xs text-[#cc0000] font-bold mt-1">Overall score: {riskScore(pair).toFixed(2)}%</div>
+                    <div className="text-[11px] text-[#1a1a1a]/70">{scoreInterpretation(riskScore(pair)).label}</div>
                   </button>
                 ))}
                 {filteredPairs.length === 0 && (
@@ -259,15 +429,17 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
           <Panel defaultSize={75} minSize={60}>
             <div className="h-full flex flex-col">
               <div className="px-4 py-2 bg-[#ee2222] border-b border-[#dd1111] text-[#fffdde] flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-semibold">Selected Pair:</span>
                   {selectedPair ? (
                     <>
-                      <span>
+                      <span className="px-2 py-1 rounded-full bg-[#fffdde]/15 text-[#fffdde]">
                         {(showRealIdentity ? selectedPair.student_a.real_id : selectedPair.student_a.hash_id)} vs{' '}
                         {(showRealIdentity ? selectedPair.student_b.real_id : selectedPair.student_b.hash_id)}
                       </span>
-                      <span className="font-bold">{selectedPair.similarity.toFixed(2)}%</span>
+                      <span className="px-2 py-1 rounded-full bg-[#fffdde] text-[#1a1a1a] font-bold">
+                        Overall score {riskScore(selectedPair).toFixed(2)}%
+                      </span>
                     </>
                   ) : (
                     <span>None</span>
@@ -276,7 +448,7 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
 
                 {selectedPair && (
                   <div className="flex items-center gap-2">
-                    <span className="text-sm">Matched files:</span>
+                    <span className="px-2 py-1 rounded-full bg-[#fffdde]/20 text-[#fffdde] text-sm">Matched files</span>
                     <select
                       className="bg-[#fffdde] text-[#1a1a1a] px-2 py-1 rounded text-sm"
                       value={selectedMatchedFileIndex}
@@ -284,51 +456,98 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
                     >
                       {selectedPair.matched_file_pairs.map((fp, i) => (
                         <option key={`${fp.file_a}-${fp.file_b}-${i}`} value={i}>
-                          {fp.file_a}{' <-> '}{fp.file_b} ({fp.similarity.toFixed(2)}%)
+                          {fp.file_a}{' <-> '}{fp.file_b} (Overall score {riskScore(fp).toFixed(2)}%)
                         </option>
                       ))}
                     </select>
+                    <button
+                      onClick={() => setShowScoreReport((s) => !s)}
+                      className="px-2 py-1 rounded-full bg-[#fffdde] text-[#1a1a1a] text-xs font-semibold"
+                    >
+                      {showScoreReport ? 'Hide score report' : 'Show score report'}
+                    </button>
                   </div>
                 )}
               </div>
 
+              {showScoreReport && selectedFilePair && (
+                <div className="px-4 py-2 bg-[#fff8d9] border-b border-[#e8e2b3] text-[#1a1a1a] text-xs">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold">Why this overall score:</span>
+                    <span className="px-2 py-1 rounded-full bg-[#cc0000] text-[#fffdde] font-semibold">
+                      Overall score {selectedFilePair.risk_score.toFixed(2)}%
+                    </span>
+                    <span className="px-2 py-1 rounded-full bg-[#f0edce] border border-[#cc0000] text-[#1a1a1a]">
+                      Text overlap {selectedFilePair.risk_breakdown.similarity_component.toFixed(2)}
+                    </span>
+                    <span className="px-2 py-1 rounded-full bg-[#f0edce] border border-[#cc0000] text-[#1a1a1a]">
+                      Pattern overlap {selectedFilePair.risk_breakdown.fingerprint_component.toFixed(2)}
+                    </span>
+                    <span className="px-2 py-1 rounded-full bg-[#f0edce] border border-[#cc0000] text-[#1a1a1a]">
+                      Block overlap {selectedFilePair.risk_breakdown.structure_component.toFixed(2)}
+                    </span>
+                    <span className="text-[#1a1a1a]/70">
+                      block signal {selectedFilePair.risk_breakdown.structure_signal.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="mt-2 text-[#1a1a1a]/80">
+                    <span className="font-semibold">In simple terms:</span>{' '}
+                    {selectedFileInterpretation?.label}. {selectedFileInterpretation?.detail}
+                  </div>
+                </div>
+              )}
+
               <div className="px-4 py-2 bg-[#f0edce] border-b border-[#e8e2b3] text-[#1a1a1a] flex items-center justify-between text-sm">
                 <div className="flex items-center gap-4">
                   <span>Visible pairs: {evidenceSummary.visible}</span>
-                  <span>Class avg: {evidenceSummary.average.toFixed(2)}%</span>
-                  <span>High risk ({'>=60%'}): {evidenceSummary.highRisk}</span>
+                  <span>Class avg score: {evidenceSummary.averageRisk.toFixed(2)}%</span>
+                  <span>High risk ({'>=60'}): {evidenceSummary.highRisk}</span>
                   <span>Visible matched blocks: {evidenceSummary.totalBlocks}</span>
                 </div>
-                {report.assignment_key && (
-                  <a
-                    href={`http://localhost:5000/export-repository?assignmentKey=${encodeURIComponent(report.assignment_key)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-3 py-1 rounded bg-[#cc0000] text-[#fffdde] font-semibold"
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={downloadComparisonCsv}
+                    className="px-3 py-1 rounded bg-[#8f0000] text-[#fffdde] font-semibold"
                   >
-                    Export Repository
-                  </a>
-                )}
+                    Download Summary CSV
+                  </button>
+                  <button
+                    onClick={downloadDetailedCsv}
+                    className="px-3 py-1 rounded bg-[#6b0000] text-[#fffdde] font-semibold"
+                  >
+                    Download Detailed CSV
+                  </button>
+                  {report.assignment_key && (
+                    <a
+                      href={`http://localhost:5000/export-repository?assignmentKey=${encodeURIComponent(report.assignment_key)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1 rounded bg-[#cc0000] text-[#fffdde] font-semibold"
+                    >
+                      Export Repository
+                    </a>
+                  )}
+                </div>
               </div>
 
               <div className="px-4 py-2 bg-[#fff8d9] border-b border-[#e8e2b3] text-[#1a1a1a] text-xs">
                 <div className="flex items-center gap-5 flex-wrap">
-                  <span className="font-semibold">Block intensity legend:</span>
+                  <span className="font-semibold">Color guide:</span>
                   <span className="inline-flex items-center gap-1">
                     <span className="w-4 h-3 rounded border border-[#1a1a1a]/20" style={{ backgroundColor: 'rgba(239, 68, 68, 0.26)' }} />
-                    High (&gt;=60%)
+                    More concerning
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <span className="w-4 h-3 rounded border border-[#1a1a1a]/20" style={{ backgroundColor: 'rgba(245, 158, 11, 0.24)' }} />
-                    Medium (&gt;=30%)
+                    Mixed evidence
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <span className="w-4 h-3 rounded border border-[#1a1a1a]/20" style={{ backgroundColor: 'rgba(59, 130, 246, 0.20)' }} />
-                    Low (&lt;30%)
+                    Less concerning
                   </span>
                   <span className="inline-flex items-center gap-1 text-[#1a1a1a]/70">
                     <span className="w-1 h-3 rounded" style={{ backgroundColor: 'rgb(59, 130, 246)' }} />
-                    Thin side stripe = unique matched block id
+                    Thin side stripe = one matched chunk of code
                   </span>
                 </div>
                 <div className="mt-1 text-[#1a1a1a]/80">
@@ -336,7 +555,37 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
                     ? `Boilerplate suppression is ON. ${report.boilerplate_ngrams_removed} boilerplate n-grams were excluded, so suppressed boilerplate will not appear as matched color blocks.`
                     : 'Boilerplate suppression is OFF. Shared skeleton/helper code can dominate matches. Upload a boilerplate zip and enable suppression for cleaner plagiarism signals.'}
                 </div>
+                <div className="mt-1 text-[#1a1a1a]/70">
+                  The overall score combines copied text, repeated code patterns, and how many code chunks line up.
+                </div>
               </div>
+
+              {showScoreReport && selectedPair && (
+                <div className="px-4 py-2 bg-[#fff8d9] border-b border-[#e8e2b3] text-[#1a1a1a] text-xs">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold">Why this pair scores high:</span>
+                    <span className="px-2 py-1 rounded-full bg-[#cc0000] text-[#fffdde] font-semibold">
+                      Overall score {selectedPair.risk_score.toFixed(2)}%
+                    </span>
+                    <span className="px-2 py-1 rounded-full bg-[#f0edce] border border-[#cc0000] text-[#1a1a1a]">
+                      Text overlap {selectedPair.risk_breakdown.similarity_component.toFixed(2)}
+                    </span>
+                    <span className="px-2 py-1 rounded-full bg-[#f0edce] border border-[#cc0000] text-[#1a1a1a]">
+                      Pattern overlap {selectedPair.risk_breakdown.fingerprint_component.toFixed(2)}
+                    </span>
+                    <span className="px-2 py-1 rounded-full bg-[#f0edce] border border-[#cc0000] text-[#1a1a1a]">
+                      Block overlap {selectedPair.risk_breakdown.structure_component.toFixed(2)}
+                    </span>
+                    <span className="text-[#1a1a1a]/70">
+                      block signal {selectedPair.risk_breakdown.structure_signal.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="mt-2 text-[#1a1a1a]/80">
+                    <span className="font-semibold">In simple terms:</span>{' '}
+                    {selectedPairInterpretation?.label}. {selectedPairInterpretation?.detail}
+                  </div>
+                </div>
+              )}
 
               {selectedPair && selectedFilePair ? (
                 <>
@@ -368,10 +617,10 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
                     </Panel>
                   </PanelGroup>
 
-                  <div className={`h-[34px] px-4 flex items-center justify-center gap-2 text-sm font-semibold ${severityBadge(selectedPair.similarity).className}`}>
-                    {severityBadge(selectedPair.similarity).icon}
-                    <span>{selectedPair.similarity.toFixed(2)}%</span>
-                    <span>{severityBadge(selectedPair.similarity).label}</span>
+                  <div className={`h-[34px] px-4 flex items-center justify-center gap-2 text-sm font-semibold ${severityBadge(riskScore(selectedPair)).className}`}>
+                    {severityBadge(riskScore(selectedPair)).icon}
+                    <span>Overall score {riskScore(selectedPair).toFixed(2)}%</span>
+                    <span>{severityBadge(riskScore(selectedPair)).label}</span>
                     <span>| Blocks: {selectedFilePair.block_count}</span>
                   </div>
                 </>

@@ -7,9 +7,16 @@ from db import get_connection
 from dotenv import load_dotenv
 import zipfile
 import os
+import sys
 import hashlib
 import hmac
 import json
+
+# Ensure we always import the local comparison_service module from DB_files.
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+if CURRENT_DIR not in sys.path:
+    sys.path.insert(0, CURRENT_DIR)
+
 from comparison_service import build_comparison_report
 
 try:

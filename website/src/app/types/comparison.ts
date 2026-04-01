@@ -8,6 +8,15 @@ export interface MatchedFilePair {
   file_a: string;
   file_b: string;
   similarity: number;
+  fingerprint_similarity: number;
+  risk_score: number;
+  risk_breakdown: {
+    similarity_component: number;
+    fingerprint_component: number;
+    structure_component: number;
+    structure_signal: number;
+    risk_score: number;
+  };
   block_count: number;
   matched_blocks: MatchedBlock[];
   left: {
@@ -30,6 +39,15 @@ export interface ComparisonPair {
   student_a: StudentRef;
   student_b: StudentRef;
   similarity: number;
+  fingerprint_similarity: number;
+  risk_score: number;
+  risk_breakdown: {
+    similarity_component: number;
+    fingerprint_component: number;
+    structure_component: number;
+    structure_signal: number;
+    risk_score: number;
+  };
   matched_file_pairs: MatchedFilePair[];
 }
 
