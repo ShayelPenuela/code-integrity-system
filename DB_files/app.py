@@ -256,5 +256,41 @@ def create_assignment():
         cursor.close()
         conn.close()
 
+@app.route("/assignments", methods=["GET"])
+def get_assignments():
+    course_id = request.args.get("course_id")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            SELECT assignment_id, assignment_name, assignment_key, file_type, created_at
+            FROM [dbo].[Assignment]
+            WHERE course_id = ?
+        """, (course_id,))
+
+        rows = cursor.fetchall()
+
+        assignments = []
+        for row in rows:
+            assignments.append({
+                "assignment_id": row[0],
+                "assignment_name": row[1],
+                "assignment_key": row[2],
+                "file_type": row[3],
+                "created_at": row[4].isoformat() if row[4] else None
+            })
+
+        return jsonify(assignments), 200
+
+    except Exception as e:
+        print("DATABASE ERROR:", e)
+        return jsonify({"error": str(e)}), 500
+
+    finally:
+        cursor.close()
+        conn.close()
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
