@@ -13,25 +13,47 @@ export function TeacherSignIn({ onBack, onSignIn, onCreateAccount }: TeacherSign
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
+const handleSubmit = async (e: React.FormEvent) => {
+  e.preventDefault();
+  setError('');
 
-    // Basic validation
-    if (!email || !password) {
-      setError('Please enter both email and password');
+  if (!email || !password) {
+    setError('Please enter both email and password');
+    return;
+  }
+
+  if (!email.includes('@')) {
+    setError('Please enter a valid email address');
+    return;
+  }
+
+  try {
+    const response = await fetch("http://localhost:5000/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email,
+        password,
+      }),
+      credentials: "include"
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      setError(data.error || "Login failed");
       return;
     }
 
-    if (!email.includes('@')) {
-      setError('Please enter a valid email address');
-      return;
-    }
+    onSignIn(); // Only runs with valid login.
 
-    // In a real application, this would authenticate with a backend
-    // For now, we'll just proceed to the portal
-    onSignIn();
-  };
+  } catch (err) {
+    console.error(err);
+    setError("Server error. Please try again.");
+  }
+};
 
   return (
     <div className="size-full bg-[#cc0000] flex flex-col relative">

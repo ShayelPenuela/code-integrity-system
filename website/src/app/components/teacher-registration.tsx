@@ -26,7 +26,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
     setError('');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -47,7 +47,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
     }
 
     // Check if school email is from an educational institution
-    const eduDomains = ['.edu', '.ac.', 'school', 'university'];
+    const eduDomains = ['brocku.ca'];
     const hasEduDomain = eduDomains.some(domain => formData.schoolEmail.toLowerCase().includes(domain));
     if (!hasEduDomain) {
       setError('School email must be from an educational institution');
@@ -69,14 +69,41 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
       return;
     }
 
-    // In a real application, this would send verification email and create account
-    // For now, show success message
+    try {
+    const response = await fetch("http://localhost:5000/register", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+      firstName: formData.firstName,
+      lastName: formData.lastName,
+      email: formData.email,
+      schoolEmail: formData.schoolEmail,
+      school: formData.school,
+      department: formData.department,
+      password: formData.password,
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      setError(data.error || "Registration failed");
+      return;
+    }
+
     setSuccess(true);
-    
-    // Simulate registration process
+
     setTimeout(() => {
       onRegistrationComplete();
     }, 2000);
+
+    // Need to test teacher registration with the actual database, and ensure this error does not occur.
+    } catch (err) {
+      setError("Server error. Please try again.");
+      console.error(err);
+    }
   };
 
   if (success) {

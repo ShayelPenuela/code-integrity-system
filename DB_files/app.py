@@ -62,7 +62,6 @@ def upload_file():
 
     # later: replace this with encrypted identifier
     submission_identifier = f"{first_name}_{last_name}_{student_number}"
-
     
     conn = get_connection()
     cursor = conn.cursor()
@@ -167,11 +166,26 @@ def register():
     conn = get_connection()
     cursor = conn.cursor()
 
+    first_name = data.get("firstName")
+    last_name = data.get("lastName")
+    school_email = data.get("schoolEmail")
+    school = data.get("school")
+    department = data.get("department")
+
     try:
         cursor.execute("""
-            INSERT INTO [dbo].[Teacher] (email, password_hash)
-            VALUES (?, ?)
-        """, (email, password_hash))
+        INSERT INTO [dbo].[Teacher] 
+        (first_name, last_name, email, school_email, school, department, password_hash)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (
+        first_name,
+        last_name,
+        email,
+        school_email,
+        school,
+        department,
+        password_hash
+    ))
 
         conn.commit()
 
