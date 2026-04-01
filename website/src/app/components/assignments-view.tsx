@@ -7,12 +7,12 @@ interface AssignmentsViewProps {
   selectedAssignment: string;
 }
 
-const getCreateAssignmentEndpoint = () => {
+const getCreateAssignmentEndpoint = (selectedCourse: string) => {
   const baseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim();
   if (baseUrl) {
-    return `${baseUrl.replace(/\/$/, '')}/create_assignment`;
+    return `${baseUrl.replace(/\/$/, '')}/create_assignment?course_id=${selectedCourse}`;
   }
-  return 'http://localhost:5000/create_assignment';
+  return `https://unliquescent-helen-snowier.ngrok-free.dev/create_assignment?course_id=${selectedCourse}`;
 };
 
 // Function to generate a random 12-character code
@@ -86,7 +86,7 @@ useEffect(() => {
     const generatedCode = generateCode();
 
     try {
-      const response = await fetch(getCreateAssignmentEndpoint(), {
+      const response = await fetch(getCreateAssignmentEndpoint(selectedCourse), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

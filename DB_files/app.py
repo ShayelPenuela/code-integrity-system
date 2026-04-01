@@ -290,30 +290,130 @@ def register():
 # Route into database for teacher-uploaded .zip files for plagiarism detection. plagiarism-view.tsx
 @app.route("/plagiarism-upload", methods=["POST"])
 def plagiarism_upload():
-    if "files" not in request.files:
-        return jsonify({"error": "No files uploaded"}), 400
+    if "file" not in request.files:
+        return jsonify({"error": "No repository zip uploaded"}), 400
 
-    files = request.files.getlist("files")
+    assignment_key = request.form.get("assignmentKey")
+    if not assignment_key:
+        return jsonify({"error": "Missing assignmentKey"}), 400
 
-    uploaded_filenames = []
+    file = request.files["file"]
 
-    for file in files:
-        if file.filename == "":
-            continue
+    if file.filename == "":
+        return jsonify({"error": "Empty filename"}), 400
 
-        if not file.filename.lower().endswith(".zip"):
-            return jsonify({
-                "error": f"{file.filename} is not a .zip file"
-            }), 400
+    if not file.filename.lower().endswith(".zip"):
+        return jsonify({"error": "Repository must be a .zip file"}), 400
 
-        filename = secure_filename(file.filename)
-        file.save(os.path.join(TEACHER_UPLOADS, filename))
-        uploaded_filenames.append(filename)
+    repo_filename = secure_filename(file.filename)
+    repo_zip_path = os.path.join(TEACHER_UPLOADS, repo_filename)
+    file.save(repo_zip_path)
 
-    return jsonify({
-        "message": "Files uploaded successfully",
-        "files": uploaded_filenames
-    }), 200
+    outer_extract_dir = os.path.join(
+        TEACHER_UPLOADS,
+        f"extracted_{Path(repo_filename).stem}"
+    )
+
+    try:
+        os.makedirs(outer_extract_dir, exist_ok=True)
+
+        with zipfile.ZipFile(repo_zip_path, "r") as zip_ref:
+            zip_ref.extractall(outer_extract_dir)
+
+        student_zip_paths = sorted(
+            str(path) for path in Path(outer_extract_dir).rglob("*.zip")
+        )
+
+        if not student_zip_paths:
+            return jsonify({"error": "No student submission zip files found inside repository"}), 400
+
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        processed_submissions = []
+        failed_submissions = []
+
+        try:
+            for student_zip_path in student_zip_paths:
+                encrypted_id = None
+
+                try:
+                    student_zip_name = os.path.basename(student_zip_path)
+
+                    encrypted_id = hashlib.sha256(
+                        Path(student_zip_name).stem.encode("utf-8")
+                    ).hexdigest()
+
+                    processed = preprocess_submission_zip(student_zip_path)
+
+                    if not processed["valid_files"]:
+                        failed_submissions.append({
+                            "encrypted_id": encrypted_id,
+                            "reason": "No valid source files found"
+                        })
+                        continue
+
+                    # optional duplicate check
+                    cursor.execute("""
+                        SELECT COUNT(*)
+                        FROM [dbo].[Submission]
+                        WHERE assignment_key = ? AND encrypted_id = ?
+                    """, (assignment_key, encrypted_id))
+
+                    exists = cursor.fetchone()[0]
+
+                    if exists:
+                        failed_submissions.append({
+                            "encrypted_id": encrypted_id,
+                            "reason": "Submission already exists for this assignment"
+                        })
+                        continue
+
+                    cursor.execute("""
+                        INSERT INTO [dbo].[Submission]
+                        (assignment_key, file_data, encrypted_id, uploaded_at)
+                        VALUES (?, ?, ?, GETDATE())
+                    """, (
+                        assignment_key,
+                        processed["processed_code"],
+                        encrypted_id
+                    ))
+
+                    processed_submissions.append({
+                        "encrypted_id": encrypted_id,
+                        "valid_files_count": len(processed["valid_files"])
+                    })
+
+                except Exception as inner_e:
+                    failed_submissions.append({
+                        "encrypted_id": encrypted_id,
+                        "reason": str(inner_e)
+                    })
+
+            conn.commit()
+
+        except Exception as e:
+            conn.rollback()
+            return jsonify({"error": str(e)}), 500
+
+        finally:
+            cursor.close()
+            conn.close()
+
+        return jsonify({
+            "message": "Repository processed successfully",
+            "assignment_key": assignment_key,
+            "processed_count": len(processed_submissions),
+            "failed_count": len(failed_submissions),
+            "processed_submissions": processed_submissions,
+            "failed_submissions": failed_submissions
+        }), 200
+
+    except zipfile.BadZipFile:
+        return jsonify({"error": "Uploaded repository is not a valid zip"}), 400
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 # Route into database for assignment creation. assignment_view.tsx, assignment creation tab
 @app.route("/create_assignment", methods=["POST"])
