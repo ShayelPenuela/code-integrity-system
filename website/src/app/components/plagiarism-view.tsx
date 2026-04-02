@@ -16,7 +16,7 @@ const isComparisonReport = (value: unknown): value is ComparisonReport => {
 };
 
 export function PlagiarismView({ selectedCourse, selectedAssignment, onReportReady }: PlagiarismViewProps) {
-  const [currentYearAssignment, setCurrentYearAssignment] = useState('1');
+  const [assignments, setAssignments] = useState<{assignment_id: number;assignment_key: string;assignment_name: string;}[]>([]);
   const [uploadedFiles, setUploadedFiles] = useState<Array<{ name: string; file: File }>>([]);
   const [boilerplateZip, setBoilerplateZip] = useState<File | null>(null);
   const [assignmentLanguage, setAssignmentLanguage] = useState<'java' | 'c' | 'cpp'>('java');
@@ -24,10 +24,28 @@ export function PlagiarismView({ selectedCourse, selectedAssignment, onReportRea
   const [suppressBoilerplate, setSuppressBoilerplate] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
 
+  // const handleAssignmentChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+  //   const selectedKey = e.target.value;
+  //   setAssignmentKey(selectedKey);
+  // };
+
   useEffect(() => {
-    const courseKey = selectedCourse.replace(/\s+/g, '-').toUpperCase();
-    setAssignmentKey(`${courseKey}-A${currentYearAssignment}`);
-  }, [selectedCourse, currentYearAssignment]);
+    if (!selectedCourse) return;
+
+    fetch(`https://unliquescent-helen-snowier.ngrok-free.dev/assignments?course_id=${selectedCourse}`)
+    
+      .then(res => res.json())
+      .then(data => {
+        setAssignments(data);
+
+        if (data.length > 0) {
+          setAssignmentKey(data[0].assignment_key); // default select
+        }
+      })
+      .catch(err => {
+        console.error("Failed to load assignments", err);
+      });
+  }, [selectedCourse]);
 
   // Available assignments from current year (2026)
   const currentYearAssignments = [
@@ -138,13 +156,16 @@ const handleStartComparison = async () => {
               This is the main assignment that will be checked for plagiarism.
             </p>
             <select
-              value={currentYearAssignment}
-              onChange={(e) => setCurrentYearAssignment(e.target.value)}
+              value={assignmentKey}
+              onChange={(e) => setAssignmentKey(e.target.value)}
               className="w-full px-4 py-3 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000] text-lg bg-[#fffdde] text-[#1a1a1a]"
             >
-              {currentYearAssignments.map((assignment) => (
-                <option key={assignment.id} value={assignment.id}>
-                  {assignment.name}
+              {assignments.map((assignment) => (
+                <option
+                  key={assignment.assignment_id}
+                  value={assignment.assignment_key}
+                >
+                  {assignment.assignment_name}
                 </option>
               ))}
             </select>

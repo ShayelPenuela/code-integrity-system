@@ -94,7 +94,7 @@ def upload_file():
     student_number = request.form.get("studentNumber")
     assignment_code = request.form.get("assignmentCode")
     submission_time_raw = request.form.get("submissionTime")
-
+    
     missing_fields = []
     if not first_name:
         missing_fields.append("firstName")
@@ -150,13 +150,29 @@ def upload_file():
         conn = get_connection()
         cursor = conn.cursor()
 
+
+
+
         try:
+            cursor.execute("""
+                SELECT assignment_id 
+                FROM Assignment 
+                WHERE assignment_key = ?
+            """, (assignment_code,))
+
+            assignment = cursor.fetchone()
+
+            if not assignment:
+                return jsonify({"error": "Invalid assignment code"}), 400
+
+            assignment_id = assignment[0]
+
             cursor.execute("""
             INSERT INTO [dbo].[Submission]
             (first_name, last_name, student_number, assignment_code, assignfilename, submission_time)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (safe_first_name, safe_last_name, safe_student_number, assignment_code, assignfilename, submission_time)
+            (safe_first_name, safe_last_name, safe_student_number, assignment_id, assignfilename, submission_time)
             )
         except Exception:
             # Compatibility path for alternate teammate schema.
