@@ -149,10 +149,6 @@ def upload_file():
     try:
         conn = get_connection()
         cursor = conn.cursor()
-
-
-
-
         try:
             cursor.execute("""
                 SELECT assignment_id 
