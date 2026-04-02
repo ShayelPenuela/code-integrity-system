@@ -259,13 +259,13 @@ const handleStartComparison = async () => {
           <div>
             <h3 className="text-xl font-bold text-[#1a1a1a] mb-4">Assignment Key</h3>
             <p className="text-[#1a1a1a]/70 mb-4">
-              A label for this upload (example: CS101-A1). Use the same key later to download this repository again.
+              A label for this upload (example: CS103-A1). Use the same key later to download this repository again.
             </p>
             <div className="flex gap-3 items-center">
               <input
                 value={assignmentKey}
                 onChange={(e) => setAssignmentKey(e.target.value)}
-                placeholder="Example: CS101-A4"
+                placeholder="Example: CS103-A4"
                 className="flex-1 px-4 py-3 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000] text-lg bg-[#fffdde] text-[#1a1a1a]"
               />
               <a

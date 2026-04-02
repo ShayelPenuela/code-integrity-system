@@ -14,12 +14,12 @@ type TabType = 'plagiarism' | 'comparison' | 'assignments' | 'settings';
 
 export function TeacherPortal({ onSignOut }: TeacherPortalProps) {
   const [activeTab, setActiveTab] = useState<TabType>('plagiarism');
-  const [selectedCourse, setSelectedCourse] = useState('CS101');
+  const [selectedCourse, setSelectedCourse] = useState('CS103');
   const [selectedAssignment, setSelectedAssignment] = useState('1');
   const [comparisonReport, setComparisonReport] = useState<ComparisonReport | null>(null);
 
   const courses = [
-    { id: 'CS101', name: 'Introduction to Programming' },
+    { id: 'CS103', name: 'Introduction to Programming' },
     { id: 'CS201', name: 'Data Structures' },
   ];
 
