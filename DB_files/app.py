@@ -12,8 +12,12 @@ import hashlib
 import hmac
 import json
 import time
+import io
+import requests
+import subprocess
 import threading
 from pathlib import Path
+from cryptography.fernet import Fernet, InvalidToken
 
 
 
@@ -56,6 +60,20 @@ def build_submission_id(first_name: str, last_name: str, student_number: str, as
     raw = f"{first_name}|{last_name}|{student_number}|{assignment_code}".encode("utf-8")
     return hmac.new(secret, raw, hashlib.sha256).hexdigest()
 
+def get_fernet():
+    key = os.getenv("SUBMISSION_ID_KEY")
+    if not key:
+        raise ValueError("SUBMISSION_ID_KEY is not set in the environment")
+    return Fernet(key.encode("utf-8"))
+
+def encrypt_submission_id(plain_id: str) -> str:
+    f = get_fernet()
+    return f.encrypt(plain_id.encode("utf-8")).decode("utf-8")
+
+def decrypt_submission_id(encrypted_id: str) -> str:
+    f = get_fernet()
+    return f.decrypt(encrypted_id.encode("utf-8")).decode("utf-8")
+
 @app.route("/")
 def home():
     return send_from_directory(app.static_folder, "index.html")
@@ -76,7 +94,7 @@ def upload_file():
     student_number = request.form.get("studentNumber")
     assignment_code = request.form.get("assignmentCode")
     submission_time_raw = request.form.get("submissionTime")
-
+    
     missing_fields = []
     if not first_name:
         missing_fields.append("firstName")
@@ -132,13 +150,29 @@ def upload_file():
         conn = get_connection()
         cursor = conn.cursor()
 
+
+
+
         try:
+            cursor.execute("""
+                SELECT assignment_id 
+                FROM Assignment 
+                WHERE assignment_key = ?
+            """, (assignment_code,))
+
+            assignment = cursor.fetchone()
+
+            if not assignment:
+                return jsonify({"error": "Invalid assignment code"}), 400
+
+            assignment_id = assignment[0]
+
             cursor.execute("""
             INSERT INTO [dbo].[Submission]
             (first_name, last_name, student_number, assignment_code, assignfilename, submission_time)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (safe_first_name, safe_last_name, safe_student_number, assignment_code, assignfilename, submission_time)
+            (safe_first_name, safe_last_name, safe_student_number, assignment_id, assignfilename, submission_time)
             )
         except Exception:
             # Compatibility path for alternate teammate schema.
@@ -507,18 +541,44 @@ def create_assignment():
 
 @app.route("/comparison-report", methods=["POST"])
 def comparison_report():
+    # --- DEBUG: print everything received ---
+    print("=== DEBUG: Incoming request ===")
+    print("Form fields:", request.form.to_dict())
+    print("Files:", {k: v.filename for k, v in request.files.items()})
+    print("Headers:", dict(request.headers))
+    print("===============================")
+
+    try:
+        test_key = os.getenv("SUBMISSION_ID_KEY")
+        print("SUBMISSION_ID_KEY loaded:", bool(test_key))
+        if test_key:
+            Fernet(test_key.encode("utf-8"))
+            print("SUBMISSION_ID_KEY is valid")
+    except Exception as e:
+        print("FERNET KEY ERROR:", e)
+
+    # Check for repoZip file
     if "repoZip" not in request.files:
         return jsonify({"error": "Missing repoZip file"}), 400
 
     repo_zip = request.files["repoZip"]
-    if not repo_zip.filename.lower().endswith(".zip"):
+
+    if not repo_zip.filename or not repo_zip.filename.lower().endswith(".zip"):
         return jsonify({"error": "repoZip must be a .zip file"}), 400
 
+    # Check assignment language
     assignment_language = (request.form.get("assignmentLanguage") or "").strip().lower()
     if assignment_language not in {"java", "c", "cpp"}:
-        return jsonify({"error": "assignmentLanguage must be one of: java, c, cpp"}), 400
+        return jsonify({
+            "error": "assignmentLanguage must be one of: java, c, cpp",
+            "received": assignment_language
+        }), 400
 
+    # Check assignment key
     assignment_key = (request.form.get("assignmentKey") or "").strip()
+    if not assignment_key:
+        return jsonify({"error": "Missing assignmentKey"}), 400
+
     suppress_boilerplate = (request.form.get("suppressBoilerplate") or "false").lower() == "true"
     boilerplate_zip = request.files.get("boilerplateZip")
     boilerplate_bytes = None
@@ -529,45 +589,173 @@ def comparison_report():
         boilerplate_bytes = boilerplate_zip.read()
 
     repo_bytes = repo_zip.read()
+    if not repo_bytes:
+        return jsonify({"error": "Uploaded repository zip is empty"}), 400
 
-    if assignment_key:
-        safe_assignment_key = secure_filename(assignment_key)
-        repo_path = os.path.join(ASSIGNMENT_REPOS, f"{safe_assignment_key}.zip")
-        with open(repo_path, "wb") as output_file:
-            output_file.write(repo_bytes)
+    safe_repo_filename = secure_filename(repo_zip.filename)
+    safe_assignment_key = secure_filename(assignment_key)
+
+    # Optional: keep a local copy for export/debugging
+    repo_zip_path = os.path.join(ASSIGNMENT_REPOS, f"{safe_assignment_key}.zip")
+    with open(repo_zip_path, "wb") as output_file:
+        output_file.write(repo_bytes)
+
+    outer_extract_dir = os.path.join(
+        TEACHER_UPLOADS,
+        f"extracted_{safe_assignment_key}_{Path(safe_repo_filename).stem}"
+    )
+
+    conn = None
+    cursor = None
 
     try:
+        os.makedirs(outer_extract_dir, exist_ok=True)
+
+        # Unpack outer repository zip
+        with zipfile.ZipFile(io.BytesIO(repo_bytes), "r") as outer_zip:
+            outer_zip.extractall(outer_extract_dir)
+
+        student_zip_paths = sorted(
+            str(path) for path in Path(outer_extract_dir).rglob("*.zip")
+        )
+
+        if not student_zip_paths:
+            return jsonify({"error": "No student submission zip files found inside repository"}), 400
+
+        if preprocess_submission_zip is None:
+            return jsonify({"error": "preprocess_submission_zip is not available from engine.py"}), 500
+
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        processed_submissions = []
+        failed_submissions = []
+
+        # preprocess and store each submission in DB
+        for student_zip_path in student_zip_paths:
+            encrypted_id = None
+
+            try:
+                student_zip_name = os.path.basename(student_zip_path)
+
+                # encrypted identifier based on zip name
+                plain_submission_id = Path(student_zip_name).stem
+                encrypted_id = encrypt_submission_id(plain_submission_id)
+
+                processed = preprocess_submission_zip(student_zip_path)
+
+                if not processed or not processed.get("valid_files"):
+                    failed_submissions.append({
+                        "encrypted_id": encrypted_id,
+                        "reason": "No valid source files found"
+                    })
+                    continue
+
+                # choose the processed text field 
+                processed_code = (
+                    processed.get("processed_code")
+                    or processed.get("combined_cleaned_text")
+                    or ""
+                )
+
+                if not processed_code.strip():
+                    failed_submissions.append({
+                        "encrypted_id": encrypted_id,
+                        "reason": "Processed submission text was empty"
+                    })
+                    continue
+
+                # duplicate check
+                cursor.execute("""
+                    SELECT COUNT(*)
+                    FROM [dbo].[Submission]
+                    WHERE assignment_key = ? AND encrypted_id = ?
+                """, (assignment_key, encrypted_id))
+
+                exists = cursor.fetchone()[0]
+
+                if exists:
+                    failed_submissions.append({
+                        "encrypted_id": encrypted_id,
+                        "reason": "Submission already exists for this assignment"
+                    })
+                    continue
+
+                cursor.execute("""
+                    INSERT INTO [dbo].[Submission]
+                    (assignment_key, file_data, encrypted_id, uploaded_at)
+                    VALUES (?, ?, ?, GETDATE())
+                """, (
+                    assignment_key,
+                    processed_code,
+                    encrypted_id
+                ))
+
+                processed_submissions.append({
+                    "encrypted_id": encrypted_id,
+                    "valid_files_count": len(processed.get("valid_files", []))
+                })
+
+            except Exception as inner_e:
+                failed_submissions.append({
+                    "encrypted_id": encrypted_id,
+                    "reason": str(inner_e)
+                })
+
+        conn.commit()
+
+        # build comparison report from uploaded repository
         payload = build_comparison_report(
             repo_bytes,
             assignment_language=assignment_language,
             boilerplate_zip_bytes=boilerplate_bytes,
             suppress_boilerplate=suppress_boilerplate,
             assignment_key=assignment_key,
+            encrypt_submission_id_fn=encrypt_submission_id,
+            decrypt_submission_id_fn=decrypt_submission_id,
         )
 
-        # ✅ SAVE TO DB
-        conn = get_connection()
-        cursor = conn.cursor()
+        # add repository processing summary into returned payload
+        payload["processed_count"] = len(processed_submissions)
+        payload["failed_count"] = len(failed_submissions)
+        payload["processed_submissions"] = processed_submissions
+        payload["failed_submissions"] = failed_submissions
+
+        # save report JSON to DB
         cursor.execute("""
-        INSERT INTO comparison_reports (assignment_key, result_json, created_at)
-        VALUES (%s, %s, NOW())
+            INSERT INTO [dbo].[comparison_reports]
+            (assignment_key, result_json, created_at)
+            VALUES (?, ?, GETDATE())
         """, (
-        assignment_key,
-        json.dumps(payload)
+            assignment_key,
+            json.dumps(payload)
         ))
 
         conn.commit()
-        cursor.close()
-        conn.close()
 
         return jsonify(payload), 200
+
     except zipfile.BadZipFile:
+        if conn:
+            conn.rollback()
         return jsonify({"error": "Invalid ZIP format"}), 400
+
     except ValueError as ve:
+        if conn:
+            conn.rollback()
         return jsonify({"error": str(ve)}), 400
+
     except Exception as e:
+        if conn:
+            conn.rollback()
         print("COMPARISON REPORT ERROR:", e)
-        return jsonify({"error": "Failed to generate comparison report"}), 500
+        return jsonify({"error": f"Failed to generate comparison report: {str(e)}"}), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
 
 
 @app.route("/export-repository", methods=["GET"])
@@ -575,16 +763,64 @@ def export_repository():
     assignment_key = (request.args.get("assignmentKey") or "").strip()
     if not assignment_key:
         return jsonify({"error": "assignmentKey is required"}), 400
-    safe_assignment_key = secure_filename(assignment_key)
-    repo_path = os.path.join(ASSIGNMENT_REPOS, f"{safe_assignment_key}.zip")
-    if not os.path.exists(repo_path):
-        return jsonify({"error": "No repository found for assignmentKey"}), 404
-    return send_file(
-        repo_path,
-        as_attachment=True,
-        download_name=f"{safe_assignment_key}_repository.zip",
-        mimetype="application/zip",
-    )
+
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            SELECT encrypted_id, file_data
+            FROM [dbo].[Submission]
+            WHERE assignment_key = ?
+            ORDER BY uploaded_at
+        """, (assignment_key,))
+
+        rows = cursor.fetchall()
+
+        if not rows:
+            return jsonify({"error": "No submissions found for assignmentKey"}), 404
+
+        outer_buffer = io.BytesIO()
+
+        with zipfile.ZipFile(outer_buffer, "w", zipfile.ZIP_DEFLATED) as outer_zip:
+            for row in rows:
+                encrypted_id = row[0]
+                file_data = row[1] or ""
+
+                try:
+                    plain_submission_id = decrypt_submission_id(encrypted_id)
+                except Exception:
+                    plain_submission_id = "unknown_submission"
+
+                safe_submission_id = secure_filename(plain_submission_id) or "submission"
+
+                inner_buffer = io.BytesIO()
+                with zipfile.ZipFile(inner_buffer, "w", zipfile.ZIP_DEFLATED) as inner_zip:
+                    inner_zip.writestr(f"{safe_submission_id}.txt", file_data)
+
+                outer_zip.writestr(f"{safe_submission_id}.zip", inner_buffer.getvalue())
+
+        outer_buffer.seek(0)
+
+        return send_file(
+            outer_buffer,
+            as_attachment=True,
+            download_name=f"{secure_filename(assignment_key)}_repository.zip",
+            mimetype="application/zip",
+        )
+
+    except Exception as e:
+        print("EXPORT REPOSITORY ERROR:", e)
+        return jsonify({"error": f"Failed to export repository: {str(e)}"}), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
 
 @app.route("/assignments", methods=["GET"])
 def get_assignments():
@@ -636,6 +872,20 @@ def keep_db_alive():
 
         time.sleep(300)  # every 5 minutes
 
+def update_azure_firewall():
+    ip = requests.get("https://api.ipify.org").text.strip()
+    print("IP updating...")
+
+    subprocess.run([
+        "C:/Program Files/Microsoft SDKs/Azure/CLI2/wbin/az.cmd", "sql", "server", "firewall-rule", "create",
+        "--resource-group", "container",
+        "--server", "comp-engine-server",
+        "--name", "AutoAllowMyIP",
+        "--start-ip-address", ip,
+        "--end-ip-address", ip
+    ])
+
 if __name__ == "__main__":
     start_keep_alive()
+    update_azure_firewall()
     app.run(host="0.0.0.0", port=5000)
