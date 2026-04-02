@@ -266,17 +266,19 @@ def upload_file():
         except Exception as e:
             return jsonify({"error": f"Preprocessing failed: {str(e)}"}), 500
 
-    submission_id = build_submission_id(
-        first_name or "",
-        last_name or "",
-        student_number or "",
-        assignment_code or "",
-    )
+    
 
     # Do not persist plaintext identifying data.
-    safe_first_name = "ENC"
-    safe_last_name = "ENC"
-    safe_student_number = submission_id
+    safe_first_name = encrypt_submission_id(first_name)
+    safe_last_name = encrypt_submission_id(last_name)
+    safe_student_number = encrypt_submission_id(student_id)
+
+    submission_id = build_submission_id(
+        safe_first_name or "",
+        safe_last_name or "",
+        safe_student_number or "",
+        assignment_code or "",
+    )
 
     conn = None
     cursor = None
