@@ -8,6 +8,12 @@ interface ClassSettingsProps {
 
 export function ClassSettings({ selectedCourse }: ClassSettingsProps) {
   const courseInfo = {
+    CS103: {
+      name: 'Introduction to Programming',
+      semester: 'Spring 2026',
+      students: 25,
+      assignments: 8,
+    },
     CS101: {
       name: 'Introduction to Programming',
       semester: 'Spring 2026',
@@ -22,7 +28,12 @@ export function ClassSettings({ selectedCourse }: ClassSettingsProps) {
     },
   };
 
-  const info = courseInfo[selectedCourse as keyof typeof courseInfo];
+  const info = courseInfo[selectedCourse as keyof typeof courseInfo] ?? {
+    name: selectedCourse,
+    semester: 'Spring 2026',
+    students: 0,
+    assignments: 0,
+  };
 
   // Controlled form state that updates when course changes
   const [courseName, setCourseName] = useState(info.name);

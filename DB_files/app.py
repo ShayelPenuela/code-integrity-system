@@ -957,9 +957,15 @@ def external_comparison_report():
     if not external_repo_zip.filename or not external_repo_zip.filename.lower().endswith(".zip"):
         return jsonify({"error": "externalRepoZip must be a .zip file"}), 400
 
-    compare_against_assignment = (request.form.get("compareAgainstAssignment") or "false").lower() == "true"
+    compare_mode_raw = (request.form.get("compareAgainstAssignment") or "").strip().lower()
+    compare_against_assignment = compare_mode_raw in {"true", "1", "yes", "on"}
     target_assignment_key = (request.form.get("targetAssignmentKey") or "").strip()
     assignment_language = (request.form.get("assignmentLanguage") or "").strip().lower()
+
+    # Be lenient with stale or cached clients: if language is provided but target key is missing,
+    # treat the request as external-only instead of failing with Missing targetAssignmentKey.
+    if compare_against_assignment and not target_assignment_key and assignment_language in {"java", "c", "cpp"}:
+        compare_against_assignment = False
 
     if compare_against_assignment:
         if not target_assignment_key:
