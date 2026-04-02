@@ -39,12 +39,14 @@ class StudentFile:
 
 @dataclass
 class StudentSubmission:
-    student_id: str
-    hash_id: str
+    student_id: str      # encrypted submission id
+    hash_id: str         # display-safe hashed preview of encrypted id
     files: List[StudentFile]
 
 
-def _hash_identity(value: str) -> str:
+# def _hash_identity(value: str) -> str:
+#     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:12]
+def _hash_display_id(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:12]
 
 
@@ -185,7 +187,7 @@ def _multi_signal_risk_breakdown(
 
 
 def _parse_student_zip(
-    student_name: str,
+    encrypted_student_id: str,
     student_zip_bytes: bytes,
     lang: str,
     n: int,
@@ -224,9 +226,9 @@ def _parse_student_zip(
             )
 
     return StudentSubmission(
-        student_id=student_name,
-        hash_id=_hash_identity(student_name),
-        files=files,
+    student_id=encrypted_student_id,
+    hash_id=_hash_display_id(encrypted_student_id),
+    files=files,
     )
 
 
@@ -310,6 +312,8 @@ def build_comparison_report(
     boilerplate_zip_bytes: Optional[bytes] = None,
     suppress_boilerplate: bool = False,
     assignment_key: Optional[str] = None,
+    encrypt_submission_id_fn=None,
+    decrypt_submission_id_fn=None,
 ) -> Dict:
     lang = (assignment_language or "").lower().strip()
     if lang not in ALLOWED_EXTENSIONS:
@@ -344,10 +348,16 @@ def build_comparison_report(
                 continue
 
             student_zip_bytes = outer_zip.read(member)
-            student_name = Path(member).stem
+            plain_student_id = Path(member).stem
+
+            if encrypt_submission_id_fn is not None:
+                encrypted_student_id = encrypt_submission_id_fn(plain_student_id)
+            else:
+                encrypted_student_id = plain_student_id
+
             try:
                 submission = _parse_student_zip(
-                    student_name,
+                encrypted_student_id,
                     student_zip_bytes,
                     lang,
                     ngram_size,
@@ -456,7 +466,6 @@ def build_comparison_report(
                 )
 
         matched_file_pairs.sort(key=lambda x: x["risk_score"], reverse=True)
-
         pair_block_count = sum(file_pair["block_count"] for file_pair in matched_file_pairs)
         pair_risk_score = _multi_signal_risk_score(
             overall_similarity,
@@ -465,16 +474,29 @@ def build_comparison_report(
             len(matched_file_pairs),
         )
 
+        # Proper decryption logic here
+        left_real_id = left_sub.student_id
+        right_real_id = right_sub.student_id
+        if decrypt_submission_id_fn is not None:
+            try:
+                left_real_id = decrypt_submission_id_fn(left_sub.student_id)
+            except Exception:
+                left_real_id = "[decryption failed]"
+            try:
+                right_real_id = decrypt_submission_id_fn(right_sub.student_id)
+            except Exception:
+                right_real_id = "[decryption failed]"
+
         pairs.append(
             {
                 "pair_id": f"{left_id}__{right_id}",
                 "student_a": {
-                    "hash_id": left_id,
-                    "real_id": left_sub.student_id,
+                    "hash_id": left_sub.hash_id,
+                    "real_id": left_real_id,
                 },
                 "student_b": {
-                    "hash_id": right_id,
-                    "real_id": right_sub.student_id,
+                    "hash_id": right_sub.hash_id,
+                    "real_id": right_real_id,
                 },
                 "similarity": round(overall_similarity, 2),
                 "fingerprint_similarity": round(overall_fingerprint_similarity, 2),
@@ -488,7 +510,6 @@ def build_comparison_report(
                 "matched_file_pairs": matched_file_pairs[:12],
             }
         )
-
     pairs.sort(key=lambda x: x["risk_score"], reverse=True)
 
     return {
