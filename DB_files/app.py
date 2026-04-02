@@ -38,7 +38,17 @@ load_dotenv()
 app = Flask(__name__, static_folder="dist", static_url_path="")
 
 app.secret_key = os.getenv("SECRET_KEY", "dev-secret-key")
-CORS(app)
+
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ALLOWED_ORIGINS",
+        "http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174",
+    ).split(",")
+    if origin.strip()
+]
+
+CORS(app, supports_credentials=True, origins=allowed_origins)
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 

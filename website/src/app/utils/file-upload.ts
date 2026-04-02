@@ -1,3 +1,5 @@
+import { apiUrl } from './api';
+
 /**
  * File Upload Utility
  * Handles multipart/form-data file uploads to a backend server
@@ -18,11 +20,7 @@ export interface StudentSubmissionData {
 }
 
 function getUploadEndpoint(): string {
-  const baseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim();
-  if (baseUrl) {
-    return `${baseUrl.replace(/\/$/, '')}/upload`;
-  }
-  return 'http://localhost:5000/upload';
+  return apiUrl('/upload');
 }
 
 /**
