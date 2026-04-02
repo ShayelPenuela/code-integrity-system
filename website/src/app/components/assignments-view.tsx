@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Plus, Copy, Check, ArrowLeft } from 'lucide-react';
 import { HelpButton } from './help-button';
+import { apiUrl } from '../utils/api';
 
 interface AssignmentsViewProps {
   selectedCourse: string;
@@ -8,11 +9,7 @@ interface AssignmentsViewProps {
 }
 
 const getCreateAssignmentEndpoint = (selectedCourse: string) => {
-  const baseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim();
-  if (baseUrl) {
-    return `${baseUrl.replace(/\/$/, '')}/create_assignment?course_id=${selectedCourse}`;
-  }
-  return `https://unliquescent-helen-snowier.ngrok-free.dev/create_assignment?course_id=${selectedCourse}`;
+  return apiUrl(`/create_assignment?course_id=${encodeURIComponent(selectedCourse)}`);
 };
 
 // Function to generate a random 12-character code
@@ -49,7 +46,7 @@ useEffect(() => {
   const fetchAssignments = async () => {
     try {
       const response = await fetch(
-        `https://unliquescent-helen-snowier.ngrok-free.dev/assignments?course_id=${selectedCourse}`
+        apiUrl(`/assignments?course_id=${encodeURIComponent(selectedCourse)}`)
       );
 
       const data = await response.json();

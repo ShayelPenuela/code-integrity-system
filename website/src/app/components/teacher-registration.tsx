@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Mail, Lock, User, Building, AlertCircle, CheckCircle } from 'lucide-react';
 import { HelpButton } from './help-button';
+import { apiUrl } from '../utils/api';
 
 interface TeacherRegistrationProps {
   onBack: () => void;
@@ -70,7 +71,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
     }
 
     try {
-    const response = await fetch("https://unliquescent-helen-snowier.ngrok-free.dev/register", {
+    const response = await fetch(apiUrl('/register'), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

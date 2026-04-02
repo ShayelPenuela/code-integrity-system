@@ -6,6 +6,7 @@ import { CodeEditor } from '@/app/components/code-editor';
 import { HelpButton } from './help-button';
 import { AlertTriangle, CheckCircle, Eye, EyeOff, Info } from 'lucide-react';
 import { ComparisonPair, ComparisonReport, MatchedFilePair } from '@/app/types/comparison';
+import { apiUrl } from '../utils/api';
 
 interface CodeComparisonViewProps {
   selectedCourse: string;
@@ -252,7 +253,7 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
           <h2 className="text-3xl font-bold mb-4">Code Comparison</h2>
           <p className="text-lg mb-2">No generated report yet.</p>
           <p className="text-[#1a1a1a]/70">
-            Go to Plagiarism Detection, upload one assignment repository zip, choose assignment language, then click Start Plagiarism Detection.
+            Go to Plagiarism Detection or External Investigation, upload one repository zip, choose assignment language, then run detection.
           </p>
         </div>
       </div>
@@ -466,9 +467,9 @@ export function CodeComparisonView({ selectedCourse, selectedAssignment, report 
                   >
                     Download CSV
                   </button>
-                  {report.assignment_key && (
+                  {report.assignment_key && report.allow_repo_download !== false && (
                     <a
-                      href={`http://localhost:5000/export-repository?assignmentKey=${encodeURIComponent(report.assignment_key)}`}
+                      href={apiUrl(`/export-repository?assignmentKey=${encodeURIComponent(report.assignment_key)}`)}
                       target="_blank"
                       rel="noreferrer"
                       className="px-3 py-1 rounded bg-[#cc0000] text-[#fffdde] font-semibold"

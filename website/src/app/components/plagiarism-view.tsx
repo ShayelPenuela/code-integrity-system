@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Play, Upload, X } from 'lucide-react';
 import { HelpButton } from './help-button';
 import { ComparisonReport } from '@/app/types/comparison';
+import { apiUrl } from '../utils/api';
 
 interface PlagiarismViewProps {
   selectedCourse: string;
@@ -17,6 +18,7 @@ const isComparisonReport = (value: unknown): value is ComparisonReport => {
 
 export function PlagiarismView({ selectedCourse, selectedAssignment, onReportReady }: PlagiarismViewProps) {
   const [assignments, setAssignments] = useState<{assignment_id: number;assignment_key: string;assignment_name: string;}[]>([]);
+  const [useStoredSubmissions, setUseStoredSubmissions] = useState(true);
   const [uploadedFiles, setUploadedFiles] = useState<Array<{ name: string; file: File }>>([]);
   const [boilerplateZip, setBoilerplateZip] = useState<File | null>(null);
   const [assignmentLanguage, setAssignmentLanguage] = useState<'java' | 'c' | 'cpp'>('java');
@@ -32,7 +34,7 @@ export function PlagiarismView({ selectedCourse, selectedAssignment, onReportRea
   useEffect(() => {
     if (!selectedCourse) return;
 
-    fetch(`https://unliquescent-helen-snowier.ngrok-free.dev/assignments?course_id=${selectedCourse}`)
+    fetch(apiUrl(`/assignments?course_id=${encodeURIComponent(selectedCourse)}`))
     
       .then(res => res.json())
       .then(data => {
@@ -82,7 +84,7 @@ export function PlagiarismView({ selectedCourse, selectedAssignment, onReportRea
 
 // Connecting the plagiarism upload page to the database (sending files to app.py "plagiarism-upload" route).
 const handleStartComparison = async () => {
-  if (uploadedFiles.length !== 1) {
+  if (!useStoredSubmissions && uploadedFiles.length !== 1) {
     alert("Please upload exactly one assignment repository .zip file.");
     return;
   }
@@ -97,7 +99,9 @@ const handleStartComparison = async () => {
   try {
     const formData = new FormData();
 
-    formData.append("repoZip", uploadedFiles[0].file);
+    if (!useStoredSubmissions && uploadedFiles[0]?.file) {
+      formData.append("repoZip", uploadedFiles[0].file);
+    }
     formData.append("assignmentLanguage", assignmentLanguage);
     formData.append("assignmentKey", assignmentKey.trim());
     formData.append("suppressBoilerplate", String(suppressBoilerplate));
@@ -105,9 +109,10 @@ const handleStartComparison = async () => {
       formData.append("boilerplateZip", boilerplateZip);
     }
 
-    const response = await fetch("https://unliquescent-helen-snowier.ngrok-free.dev/comparison-report", {
+    const response = await fetch(apiUrl('/comparison-report'), {
       method: "POST",
       body: formData,
+      credentials: 'include',
     });
 
     const result: ComparisonReport | { error?: string; failed_count?: number; failed_submissions?: Array<{ reason?: string }> } = await response.json();
@@ -171,18 +176,43 @@ const handleStartComparison = async () => {
             </select>
           </div>
 
+          <div>
+            <h3 className="text-xl font-bold text-[#1a1a1a] mb-4">Comparison Source</h3>
+            <label className="flex items-center gap-3 cursor-pointer mb-2">
+              <input
+                type="checkbox"
+                checked={useStoredSubmissions}
+                onChange={(e) => {
+                  setUseStoredSubmissions(e.target.checked);
+                  if (e.target.checked) {
+                    setUploadedFiles([]);
+                  }
+                }}
+                className="w-5 h-5 text-[#cc0000] border-[#cc0000]"
+              />
+              <span className="text-[#1a1a1a] font-medium">Use submissions already stored in database for this assignment</span>
+            </label>
+            <p className="text-[#1a1a1a]/70">
+              Leave this enabled for the normal professor workflow after due date. Disable it only when you want to ingest a new outer repository zip.
+            </p>
+          </div>
+
           {/* Past Assignments File Upload */}
           <div>
             <h3 className="text-xl font-bold text-[#1a1a1a] mb-4">Upload Assignment Repository ZIP</h3>
             <p className="text-[#1a1a1a]/70 mb-4">
-              Upload one outer .zip file that contains one .zip per student submission.
+              Optional ingestion mode: upload one outer .zip that contains one .zip per student submission.
             </p>
 
             {/* File Upload Area */}
             <div className="mb-4">
               <label
                 htmlFor="file-upload"
-                className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-[#cc0000] rounded-lg cursor-pointer bg-[#f0edce] hover:bg-[#e0ddbe] transition-colors"
+                className={`flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-lg transition-colors ${
+                  useStoredSubmissions
+                    ? 'border-[#999] bg-[#f7f5e5] opacity-70 cursor-not-allowed'
+                    : 'border-[#cc0000] cursor-pointer bg-[#f0edce] hover:bg-[#e0ddbe]'
+                }`}
               >
                 <div className="flex flex-col items-center justify-center pt-5 pb-6">
                   <Upload size={32} className="text-[#cc0000] mb-2" />
@@ -195,6 +225,7 @@ const handleStartComparison = async () => {
                   id="file-upload"
                   type="file"
                   accept=".zip"
+                  disabled={useStoredSubmissions}
                   onChange={handleFileUpload}
                   className="hidden"
                 />
@@ -225,9 +256,14 @@ const handleStartComparison = async () => {
               </div>
             )}
 
-            {uploadedFiles.length === 0 && (
+            {uploadedFiles.length === 0 && !useStoredSubmissions && (
               <p className="text-[#1a1a1a]/50 italic">
                 No repository zip uploaded yet.
+              </p>
+            )}
+            {useStoredSubmissions && (
+              <p className="text-[#1a1a1a]/70 italic">
+                Using stored submissions from database. No upload needed.
               </p>
             )}
           </div>
@@ -269,7 +305,7 @@ const handleStartComparison = async () => {
                 className="flex-1 px-4 py-3 border-2 border-[#cc0000] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#cc0000] text-lg bg-[#fffdde] text-[#1a1a1a]"
               />
               <a
-                href={`http://localhost:5000/export-repository?assignmentKey=${encodeURIComponent(assignmentKey.trim())}`}
+                href={apiUrl(`/export-repository?assignmentKey=${encodeURIComponent(assignmentKey.trim())}`)}
                 target="_blank"
                 rel="noreferrer"
                 className={`px-4 py-3 rounded-lg font-semibold ${
@@ -366,12 +402,12 @@ const handleStartComparison = async () => {
                 <p>Select the assignment from 2026 that you want to check for plagiarism. This will be the main set of submissions analyzed.</p>
               </div>
               <div>
-                <h3 className="font-bold text-lg mb-1">Upload Past Assignments (Optional)</h3>
-                <p>Upload one outer assignment zip. Inside that zip, each student submission must be its own zip file.</p>
+                <h3 className="font-bold text-lg mb-1">Comparison Source</h3>
+                <p>Use stored submissions for the selected assignment (recommended) or disable that option to ingest a new outer zip.</p>
               </div>
               <div>
-                <h3 className="font-bold text-lg mb-1">Email Notification</h3>
-                <p>Check this box to receive an email when the plagiarism detection completes. Since the process can take several minutes, this allows you to continue other work.</p>
+                <h3 className="font-bold text-lg mb-1">Starter Code Filter</h3>
+                <p>Upload boilerplate/starter code and enable suppression to reduce false positives from template files.</p>
               </div>
               <div>
                 <h3 className="font-bold text-lg mb-1">Start Detection</h3>
@@ -379,7 +415,7 @@ const handleStartComparison = async () => {
               </div>
             </div>
             <div className="bg-[#f0edce] p-4 rounded-lg mt-4">
-              <p className="text-sm"><strong>Note:</strong> Files are not stored on the server. You must upload past assignments each time you run the detection.</p>
+              <p className="text-sm"><strong>Note:</strong> In normal professor workflow, submissions are read from the database for the selected assignment key.</p>
             </div>
           </div>
         }
