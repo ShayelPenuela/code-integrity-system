@@ -14,6 +14,8 @@ import json
 import time
 import io
 import threading
+import requests
+import subprocess
 from pathlib import Path
 
 
@@ -48,6 +50,8 @@ os.makedirs(TEACHER_UPLOADS, exist_ok=True)
 ASSIGNMENT_REPOS = os.path.join(TEACHER_UPLOADS, "assignment_repos")
 os.makedirs(ASSIGNMENT_REPOS, exist_ok=True)
 
+
+
 def start_keep_alive():
     thread = threading.Thread(target=keep_db_alive, daemon=True)
     thread.start()
@@ -56,6 +60,19 @@ def build_submission_id(first_name: str, last_name: str, student_number: str, as
     secret = (os.getenv("SUBMISSION_ID_SECRET") or "dev-secret-change-me").encode("utf-8")
     raw = f"{first_name}|{last_name}|{student_number}|{assignment_code}".encode("utf-8")
     return hmac.new(secret, raw, hashlib.sha256).hexdigest()
+
+def update_azure_firewall():
+    ip = requests.get("https://api.ipify.org").text.strip()
+    print("IP updating...")
+
+    subprocess.run([
+        "C:/Program Files/Microsoft SDKs/Azure/CLI2/wbin/az.cmd", "sql", "server", "firewall-rule", "create",
+        "--resource-group", "container",
+        "--server", "comp-engine-server",
+        "--name", "AutoAllowMyIP",
+        "--start-ip-address", ip,
+        "--end-ip-address", ip
+    ])
 
 @app.route("/")
 def home():
@@ -770,4 +787,5 @@ def keep_db_alive():
 
 if __name__ == "__main__":
     start_keep_alive()
+    update_azure_firewall()
     app.run(host="0.0.0.0", port=5000)
