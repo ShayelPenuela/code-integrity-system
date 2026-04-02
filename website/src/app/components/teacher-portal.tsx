@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import { LogOut, FileText, Settings, ClipboardList, Shield } from 'lucide-react';
+import { LogOut, FileText, Settings, ClipboardList, Shield, FlaskConical } from 'lucide-react';
 import { CodeComparisonView } from '@/app/components/code-comparison-view';
 import { AssignmentsView } from '@/app/components/assignments-view';
 import { ClassSettings } from '@/app/components/class-settings';
 import { PlagiarismView } from '@/app/components/plagiarism-view';
+import { ExternalInvestigationView } from '@/app/components/external-investigation-view';
 import { ComparisonReport } from '@/app/types/comparison';
 
 interface TeacherPortalProps {
   onSignOut: () => void;
 }
 
-type TabType = 'plagiarism' | 'comparison' | 'assignments' | 'settings';
+type TabType = 'plagiarism' | 'external' | 'comparison' | 'assignments' | 'settings';
 
 export function TeacherPortal({ onSignOut }: TeacherPortalProps) {
   const [activeTab, setActiveTab] = useState<TabType>('plagiarism');
@@ -25,6 +26,7 @@ export function TeacherPortal({ onSignOut }: TeacherPortalProps) {
 
   const tabs = [
     { id: 'plagiarism' as TabType, label: 'Plagiarism Detection', icon: Shield },
+    { id: 'external' as TabType, label: 'External Investigation', icon: FlaskConical },
     { id: 'comparison' as TabType, label: 'Code Comparison', icon: FileText },
     { id: 'assignments' as TabType, label: 'Assignments', icon: ClipboardList },
     { id: 'settings' as TabType, label: 'Class Settings', icon: Settings },
@@ -94,6 +96,15 @@ export function TeacherPortal({ onSignOut }: TeacherPortalProps) {
           <PlagiarismView
             selectedCourse={selectedCourse}
             selectedAssignment={selectedAssignment}
+            onReportReady={(report) => {
+              setComparisonReport(report);
+              setActiveTab('comparison');
+            }}
+          />
+        )}
+        {activeTab === 'external' && (
+          <ExternalInvestigationView
+            selectedCourse={selectedCourse}
             onReportReady={(report) => {
               setComparisonReport(report);
               setActiveTab('comparison');

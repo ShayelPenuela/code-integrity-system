@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Mail, Lock, User, Building, AlertCircle, CheckCircle } from 'lucide-react';
 import { HelpButton } from './help-button';
+import { apiUrl } from '../utils/api';
 
 interface TeacherRegistrationProps {
   onBack: () => void;
@@ -70,7 +71,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
     }
 
     try {
-    const response = await fetch("https://unliquescent-helen-snowier.ngrok-free.dev/register", {
+    const response = await fetch(apiUrl('/register'), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -283,7 +284,7 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
                     value={formData.password}
                     onChange={(e) => handleChange('password', e.target.value)}
                     className="w-full pl-10 pr-4 py-2 border-2 border-[#1a1a1a]/20 rounded-lg focus:outline-none focus:border-[#cc0000] transition-colors bg-[#fffdde] text-[#1a1a1a]"
-                    placeholder="Create a secure password"
+                    placeholder="Must be at least 8 characters"
                   />
                 </div>
               </div>

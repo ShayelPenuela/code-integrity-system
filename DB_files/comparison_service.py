@@ -304,6 +304,63 @@ def _collect_source_fingerprints_from_zip_bytes(
     return fingerprints
 
 
+def _parse_outer_repo_submissions(
+    repo_zip_bytes: bytes,
+    lang: str,
+    ngram_size: int,
+    winnow_window_size: int,
+    explicit_boiler_grams: Set[str],
+    explicit_boiler_fingerprints: Set[int],
+    encrypt_submission_id_fn=None,
+) -> Tuple[List[StudentSubmission], int, int, int]:
+    submissions: List[StudentSubmission] = []
+    skipped_entries = 0
+    skipped_invalid_student_zips = 0
+    skipped_empty_submissions = 0
+
+    with zipfile.ZipFile(io.BytesIO(repo_zip_bytes), "r") as outer_zip:
+        for member in outer_zip.namelist():
+            if member.endswith("/"):
+                continue
+            if not member.lower().endswith(".zip"):
+                skipped_entries += 1
+                continue
+
+            student_zip_bytes = outer_zip.read(member)
+            plain_student_id = Path(member).stem
+
+            if encrypt_submission_id_fn is not None:
+                encrypted_student_id = encrypt_submission_id_fn(plain_student_id)
+            else:
+                encrypted_student_id = plain_student_id
+
+            try:
+                submission = _parse_student_zip(
+                    encrypted_student_id,
+                    student_zip_bytes,
+                    lang,
+                    ngram_size,
+                    winnow_window_size,
+                )
+            except zipfile.BadZipFile:
+                skipped_invalid_student_zips += 1
+                continue
+
+            if explicit_boiler_grams:
+                for f in submission.files:
+                    f.grams = f.grams - explicit_boiler_grams
+            if explicit_boiler_fingerprints:
+                for f in submission.files:
+                    f.fingerprints = f.fingerprints - explicit_boiler_fingerprints
+
+            if submission.files:
+                submissions.append(submission)
+            else:
+                skipped_empty_submissions += 1
+
+    return submissions, skipped_entries, skipped_invalid_student_zips, skipped_empty_submissions
+
+
 def build_comparison_report(
     repo_zip_bytes: bytes,
     assignment_language: str,
@@ -339,43 +396,15 @@ def build_comparison_report(
             explicit_boiler_grams = set()
             explicit_boiler_fingerprints = set()
 
-    with zipfile.ZipFile(io.BytesIO(repo_zip_bytes), "r") as outer_zip:
-        for member in outer_zip.namelist():
-            if member.endswith("/"):
-                continue
-            if not member.lower().endswith(".zip"):
-                skipped_entries += 1
-                continue
-
-            student_zip_bytes = outer_zip.read(member)
-            plain_student_id = Path(member).stem
-
-            if encrypt_submission_id_fn is not None:
-                encrypted_student_id = encrypt_submission_id_fn(plain_student_id)
-            else:
-                encrypted_student_id = plain_student_id
-
-            try:
-                submission = _parse_student_zip(
-                encrypted_student_id,
-                    student_zip_bytes,
-                    lang,
-                    ngram_size,
-                    winnow_window_size,
-                )
-            except zipfile.BadZipFile:
-                skipped_invalid_student_zips += 1
-                continue
-            if explicit_boiler_grams:
-                for f in submission.files:
-                    f.grams = f.grams - explicit_boiler_grams
-            if explicit_boiler_fingerprints:
-                for f in submission.files:
-                    f.fingerprints = f.fingerprints - explicit_boiler_fingerprints
-            if submission.files:
-                submissions.append(submission)
-            else:
-                skipped_empty_submissions += 1
+    submissions, skipped_entries, skipped_invalid_student_zips, skipped_empty_submissions = _parse_outer_repo_submissions(
+        repo_zip_bytes,
+        lang,
+        ngram_size,
+        winnow_window_size,
+        explicit_boiler_grams,
+        explicit_boiler_fingerprints,
+        encrypt_submission_id_fn=encrypt_submission_id_fn,
+    )
 
     # Aggregate per-student fingerprints across all files.
     student_grams: Dict[str, Set[str]] = {}
@@ -521,6 +550,204 @@ def build_comparison_report(
         "skipped_empty_submissions": skipped_empty_submissions,
         "suppress_boilerplate": suppress_boilerplate,
         "boilerplate_ngrams_removed": len(explicit_boiler_grams),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "pairs": pairs,
+    }
+
+
+def build_cross_repository_report(
+    external_repo_zip_bytes: bytes,
+    baseline_repo_zip_bytes: bytes,
+    assignment_language: str,
+    ngram_size: int = 5,
+    winnow_window_size: int = 4,
+    boilerplate_zip_bytes: Optional[bytes] = None,
+    suppress_boilerplate: bool = False,
+    assignment_key: Optional[str] = None,
+    encrypt_submission_id_fn=None,
+    decrypt_submission_id_fn=None,
+) -> Dict:
+    lang = (assignment_language or "").lower().strip()
+    if lang not in ALLOWED_EXTENSIONS:
+        raise ValueError("assignment_language must be one of: java, c, cpp")
+
+    explicit_boiler_grams: Set[str] = set()
+    explicit_boiler_fingerprints: Set[int] = set()
+
+    if suppress_boilerplate and boilerplate_zip_bytes:
+        try:
+            explicit_boiler_grams = _collect_source_grams_from_zip_bytes(
+                boilerplate_zip_bytes, lang, ngram_size
+            )
+            explicit_boiler_fingerprints = _collect_source_fingerprints_from_zip_bytes(
+                boilerplate_zip_bytes, lang, ngram_size, winnow_window_size
+            )
+        except zipfile.BadZipFile:
+            explicit_boiler_grams = set()
+            explicit_boiler_fingerprints = set()
+
+    external_submissions, ext_skipped_non_zip, ext_skipped_invalid, ext_skipped_empty = _parse_outer_repo_submissions(
+        external_repo_zip_bytes,
+        lang,
+        ngram_size,
+        winnow_window_size,
+        explicit_boiler_grams,
+        explicit_boiler_fingerprints,
+        encrypt_submission_id_fn=encrypt_submission_id_fn,
+    )
+    baseline_submissions, base_skipped_non_zip, base_skipped_invalid, base_skipped_empty = _parse_outer_repo_submissions(
+        baseline_repo_zip_bytes,
+        lang,
+        ngram_size,
+        winnow_window_size,
+        explicit_boiler_grams,
+        explicit_boiler_fingerprints,
+        encrypt_submission_id_fn=encrypt_submission_id_fn,
+    )
+
+    pairs: List[Dict] = []
+
+    for left_sub in external_submissions:
+        left_grams: Set[str] = set()
+        left_fp: Set[int] = set()
+        for f in left_sub.files:
+            left_grams |= f.grams
+            left_fp |= f.fingerprints
+
+        for right_sub in baseline_submissions:
+            right_grams: Set[str] = set()
+            right_fp: Set[int] = set()
+            for f in right_sub.files:
+                right_grams |= f.grams
+                right_fp |= f.fingerprints
+
+            inter = left_grams & right_grams
+            union = left_grams | right_grams
+            overall_similarity = (len(inter) / len(union) * 100.0) if union else 0.0
+
+            inter_fp = left_fp & right_fp
+            union_fp = left_fp | right_fp
+            overall_fingerprint_similarity = (len(inter_fp) / len(union_fp) * 100.0) if union_fp else 0.0
+
+            matched_file_pairs: List[Dict] = []
+            for left_file in left_sub.files:
+                for right_file in right_sub.files:
+                    inter_file = left_file.grams & right_file.grams
+                    union_file = left_file.grams | right_file.grams
+                    file_similarity = (len(inter_file) / len(union_file) * 100.0) if union_file else 0.0
+                    if file_similarity <= 0:
+                        continue
+
+                    inter_file_fp = left_file.fingerprints & right_file.fingerprints
+                    union_file_fp = left_file.fingerprints | right_file.fingerprints
+                    file_fingerprint_similarity = (
+                        len(inter_file_fp) / len(union_file_fp) * 100.0
+                    ) if union_file_fp else 0.0
+
+                    lines_left: Set[int] = set()
+                    lines_right: Set[int] = set()
+                    for g in inter_file:
+                        starts_l = left_file.spans.get(g, [])
+                        starts_r = right_file.spans.get(g, [])
+                        lines_left |= _lines_from_starts(left_file.positions, starts_l, ngram_size)
+                        lines_right |= _lines_from_starts(right_file.positions, starts_r, ngram_size)
+
+                    left_map, right_map, blocks = _map_segments_to_blocks(lines_left, lines_right)
+                    if not blocks:
+                        continue
+
+                    matched_file_pairs.append(
+                        {
+                            "file_a": left_file.path,
+                            "file_b": right_file.path,
+                            "similarity": round(file_similarity, 2),
+                            "fingerprint_similarity": round(file_fingerprint_similarity, 2),
+                            "risk_score": _multi_signal_risk_score(
+                                file_similarity,
+                                file_fingerprint_similarity,
+                                len(blocks),
+                                1,
+                            ),
+                            "risk_breakdown": _multi_signal_risk_breakdown(
+                                file_similarity,
+                                file_fingerprint_similarity,
+                                len(blocks),
+                                1,
+                            ),
+                            "block_count": len(blocks),
+                            "matched_blocks": blocks,
+                            "left": {
+                                "content": left_file.content,
+                                "line_block_map": {str(k): v for k, v in left_map.items()},
+                            },
+                            "right": {
+                                "content": right_file.content,
+                                "line_block_map": {str(k): v for k, v in right_map.items()},
+                            },
+                        }
+                    )
+
+            matched_file_pairs.sort(key=lambda x: x["risk_score"], reverse=True)
+            pair_block_count = sum(file_pair["block_count"] for file_pair in matched_file_pairs)
+
+            left_real_id = left_sub.student_id
+            right_real_id = right_sub.student_id
+            if decrypt_submission_id_fn is not None:
+                try:
+                    left_real_id = decrypt_submission_id_fn(left_sub.student_id)
+                except Exception:
+                    left_real_id = "[decryption failed]"
+                try:
+                    right_real_id = decrypt_submission_id_fn(right_sub.student_id)
+                except Exception:
+                    right_real_id = "[decryption failed]"
+
+            pair_risk_score = _multi_signal_risk_score(
+                overall_similarity,
+                overall_fingerprint_similarity,
+                pair_block_count,
+                len(matched_file_pairs),
+            )
+
+            pairs.append(
+                {
+                    "pair_id": f"external_{left_sub.hash_id}__assignment_{right_sub.hash_id}",
+                    "student_a": {
+                        "hash_id": left_sub.hash_id,
+                        "real_id": left_real_id,
+                    },
+                    "student_b": {
+                        "hash_id": right_sub.hash_id,
+                        "real_id": right_real_id,
+                    },
+                    "similarity": round(overall_similarity, 2),
+                    "fingerprint_similarity": round(overall_fingerprint_similarity, 2),
+                    "risk_score": pair_risk_score,
+                    "risk_breakdown": _multi_signal_risk_breakdown(
+                        overall_similarity,
+                        overall_fingerprint_similarity,
+                        pair_block_count,
+                        len(matched_file_pairs),
+                    ),
+                    "matched_file_pairs": matched_file_pairs[:12],
+                }
+            )
+
+    pairs.sort(key=lambda x: x["risk_score"], reverse=True)
+
+    return {
+        "assignment_key": assignment_key or "",
+        "assignment_language": lang,
+        "total_students": len(external_submissions) + len(baseline_submissions),
+        "external_total_students": len(external_submissions),
+        "baseline_total_students": len(baseline_submissions),
+        "skipped_non_zip_entries": ext_skipped_non_zip + base_skipped_non_zip,
+        "skipped_invalid_student_zips": ext_skipped_invalid + base_skipped_invalid,
+        "skipped_empty_submissions": ext_skipped_empty + base_skipped_empty,
+        "suppress_boilerplate": suppress_boilerplate,
+        "boilerplate_ngrams_removed": len(explicit_boiler_grams),
+        "comparison_mode": "external_vs_assignment",
+        "allow_repo_download": False,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "pairs": pairs,
     }

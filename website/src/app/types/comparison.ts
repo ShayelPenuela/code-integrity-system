@@ -55,9 +55,17 @@ export interface ComparisonReport {
   assignment_key: string;
   assignment_language: "java" | "c" | "cpp";
   total_students: number;
+  external_total_students?: number;
+  baseline_total_students?: number;
   skipped_non_zip_entries: number;
+  skipped_invalid_student_zips?: number;
+  skipped_empty_submissions?: number;
   suppress_boilerplate: boolean;
   boilerplate_ngrams_removed: number;
+  comparison_mode?: "internal" | "external_vs_assignment";
+  allow_repo_download?: boolean;
+  target_assignment_key?: string;
+  retention_days?: number;
   generated_at: string;
   pairs: ComparisonPair[];
 }

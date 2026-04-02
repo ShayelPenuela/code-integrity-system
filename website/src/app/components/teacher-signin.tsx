@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Mail, Lock, AlertCircle } from 'lucide-react';
 import { HelpButton } from './help-button';
+import { apiUrl } from '../utils/api';
 
 interface TeacherSignInProps {
   onBack: () => void;
@@ -28,7 +29,6 @@ const handleSubmit = async (e: React.FormEvent) => {
   }
 
   try {
-    onSignIn();
     const response = await fetch("https://unliquescent-helen-snowier.ngrok-free.dev/login", {
       method: "POST",
       headers: {

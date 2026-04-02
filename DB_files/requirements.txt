@@ -4,3 +4,4 @@ werkzeug
 flask-cors
 bcrypt
 python-dotenv
+cryptography
