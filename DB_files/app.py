@@ -11,7 +11,12 @@ import sys
 import hashlib
 import hmac
 import json
+import time
+import threading
 from pathlib import Path
+
+
+
 
 # Ensure we always import the local comparison_service module from DB_files.
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +47,9 @@ os.makedirs(TEACHER_UPLOADS, exist_ok=True)
 ASSIGNMENT_REPOS = os.path.join(TEACHER_UPLOADS, "assignment_repos")
 os.makedirs(ASSIGNMENT_REPOS, exist_ok=True)
 
+def start_keep_alive():
+    thread = threading.Thread(target=keep_db_alive, daemon=True)
+    thread.start()
 
 def build_submission_id(first_name: str, last_name: str, student_number: str, assignment_code: str) -> str:
     secret = (os.getenv("SUBMISSION_ID_SECRET") or "dev-secret-change-me").encode("utf-8")
@@ -614,5 +622,20 @@ def get_assignments():
         cursor.close()
         conn.close()
 
+def keep_db_alive():
+    while True:
+        try:
+            conn = get_connection()
+            cursor = conn.cursor()
+            cursor.execute("SELECT 1")
+            cursor.close()
+            conn.close()
+            print("DB keep-alive ping sent")
+        except Exception as e:
+            print("Keep-alive failed:", e)
+
+        time.sleep(300)  # every 5 minutes
+
 if __name__ == "__main__":
+    start_keep_alive()
     app.run(host="0.0.0.0", port=5000)

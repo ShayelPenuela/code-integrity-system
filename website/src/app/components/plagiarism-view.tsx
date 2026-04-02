@@ -87,7 +87,7 @@ const handleStartComparison = async () => {
       formData.append("boilerplateZip", boilerplateZip);
     }
 
-    const response = await fetch("http://localhost:5000/comparison-report", {
+    const response = await fetch("https://unliquescent-helen-snowier.ngrok-free.dev/comparison-report", {
       method: "POST",
       body: formData,
     });
