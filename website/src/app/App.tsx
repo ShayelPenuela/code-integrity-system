@@ -4,11 +4,13 @@ import { StudentView } from '@/app/components/student-view';
 import { TeacherPortal } from '@/app/components/teacher-portal';
 import { TeacherSignIn } from '@/app/components/teacher-signin';
 import { TeacherRegistration } from '@/app/components/teacher-registration';
+import { TeacherWelcome } from '@/app/components/teacher-welcome';
 
-type ViewType = 'home' | 'student' | 'teacher' | 'teacher-signin' | 'teacher-registration';
+type ViewType = 'home' | 'student' | 'teacher' | 'teacher-signin' | 'teacher-registration' | 'teacher-welcome';
 
 export default function App() {
   const [currentView, setCurrentView] = useState<ViewType>('home');
+  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null); // New State
 
   const handleStudentSignIn = () => {
     setCurrentView('student');
@@ -19,6 +21,12 @@ export default function App() {
   };
 
   const handleTeacherAuthenticated = () => {
+    setCurrentView('teacher-welcome');
+  };
+
+  // Change the selected view to teacher
+  const handleCourseSelected = (courseId: string) => {
+    setSelectedCourseId(courseId); // Save the ID first
     setCurrentView('teacher');
   };
 
@@ -67,8 +75,20 @@ export default function App() {
         />
       )}
       {currentView === 'teacher' && (
-        <TeacherPortal onSignOut={handleSignOut} />
+        <TeacherPortal 
+          courseId={selectedCourseId} // Pass the ID as a prop
+          onSignOut={handleSignOut} 
+        />
       )}
+      
+     {/* if the current view is teacher-welcome, then load TeacherWelcome. When the button linked to onCourseSelect is clicked, run handleCourseSelected*/}
+      {currentView === 'teacher-welcome' && (
+        <TeacherWelcome 
+          onSignOut={handleSignOut} 
+          onCourseSelect={handleCourseSelected}
+        />
+      )}
+      
     </div>
   );
 }

@@ -858,6 +858,75 @@ def get_assignments():
         cursor.close()
         conn.close()
 
+# @app.route("/create-course", methods=["POST"])
+# def create_course():
+#     data = request.get_json()
+
+#     if not data:    
+#         return jsonify({"error": "Missing JSON body"}), 400
+
+#     # Extracting the 4 fields from your Course table screenshot
+#     course_name = data.get("course_name")
+#     year = data.get("year")           # DB expects integer
+#     semester = data.get("semester")
+#     course_code = data.get("course_code") # Matching the typo 'course_code' from your DB screenshot
+
+#     # Validation
+#     if not course_name:
+#         return jsonify({"error": "Please enter a name for the course"}), 400
+#     if not year:
+#         return jsonify({"error": "Year is required"}), 400
+#     if not semester:
+#         return jsonify({"error": "Please select a semester"}), 400
+#     if not course_code:
+#         return jsonify({"error": "Course code is required"}), 400
+
+#     conn = None
+#     cursor = None
+
+#     try:
+#         conn = get_connection()
+#         cursor = conn.cursor()
+
+#         # Inserting into the [Course] table based on your schema
+#         cursor.execute("""
+#             INSERT INTO [dbo].[Course] (course_name, year, semester, course_code)
+#             VALUES (?, ?, ?, ?)
+#         """, (course_name, year, semester, course_code))
+
+#         conn.commit()
+
+#         return jsonify({"message": "Course created successfully"}), 201
+
+#     except Exception as e:
+#         if conn:
+#             conn.rollback()
+#         print("DATABASE ERROR:", e)
+        
+#         # Local fallback logic (matching your assignment style)
+#         fallback_path = os.path.join(TEACHER_UPLOADS, "courses_fallback.jsonl")
+#         fallback_record = {
+#             "course_name": course_name,
+#             "year": year,
+#             "semester": semester,
+#             "course_code": course_code,
+#             "stored_in": "local_fallback",
+#             "db_error": str(e),
+#         }
+#         with open(fallback_path, "a", encoding="utf-8") as fallback_file:
+#             fallback_file.write(json.dumps(fallback_record) + "\n")
+
+#         return jsonify({
+#             "message": "Course created locally (database unavailable)",
+#             "stored_locally": True,
+#         }), 201
+
+#     finally:
+#         if cursor:
+#             cursor.close()
+#         if conn:
+#             conn.close()
+
 def keep_db_alive():
     while True:
         try:
