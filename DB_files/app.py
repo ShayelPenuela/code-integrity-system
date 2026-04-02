@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import time
+import io
 import threading
 from pathlib import Path
 
@@ -511,7 +512,8 @@ def comparison_report():
         return jsonify({"error": "Missing repoZip file"}), 400
 
     repo_zip = request.files["repoZip"]
-    if not repo_zip.filename.lower().endswith(".zip"):
+
+    if not repo_zip.filename or not repo_zip.filename.lower().endswith(".zip"):
         return jsonify({"error": "repoZip must be a .zip file"}), 400
 
     assignment_language = (request.form.get("assignmentLanguage") or "").strip().lower()
@@ -519,6 +521,9 @@ def comparison_report():
         return jsonify({"error": "assignmentLanguage must be one of: java, c, cpp"}), 400
 
     assignment_key = (request.form.get("assignmentKey") or "").strip()
+    if not assignment_key:
+        return jsonify({"error": "Missing assignmentKey"}), 400
+
     suppress_boilerplate = (request.form.get("suppressBoilerplate") or "false").lower() == "true"
     boilerplate_zip = request.files.get("boilerplateZip")
     boilerplate_bytes = None
@@ -529,14 +534,123 @@ def comparison_report():
         boilerplate_bytes = boilerplate_zip.read()
 
     repo_bytes = repo_zip.read()
+    if not repo_bytes:
+        return jsonify({"error": "Uploaded repository zip is empty"}), 400
 
-    if assignment_key:
-        safe_assignment_key = secure_filename(assignment_key)
-        repo_path = os.path.join(ASSIGNMENT_REPOS, f"{safe_assignment_key}.zip")
-        with open(repo_path, "wb") as output_file:
-            output_file.write(repo_bytes)
+    safe_repo_filename = secure_filename(repo_zip.filename)
+    safe_assignment_key = secure_filename(assignment_key)
+
+    # Optional: keep a local copy for export/debugging
+    repo_zip_path = os.path.join(ASSIGNMENT_REPOS, f"{safe_assignment_key}.zip")
+    with open(repo_zip_path, "wb") as output_file:
+        output_file.write(repo_bytes)
+
+    outer_extract_dir = os.path.join(
+        TEACHER_UPLOADS,
+        f"extracted_{safe_assignment_key}_{Path(safe_repo_filename).stem}"
+    )
+
+    conn = None
+    cursor = None
 
     try:
+        os.makedirs(outer_extract_dir, exist_ok=True)
+
+        # Unpack outer repository zip
+        with zipfile.ZipFile(io.BytesIO(repo_bytes), "r") as outer_zip:
+            outer_zip.extractall(outer_extract_dir)
+
+        student_zip_paths = sorted(
+            str(path) for path in Path(outer_extract_dir).rglob("*.zip")
+        )
+
+        if not student_zip_paths:
+            return jsonify({"error": "No student submission zip files found inside repository"}), 400
+
+        if preprocess_submission_zip is None:
+            return jsonify({"error": "preprocess_submission_zip is not available from engine.py"}), 500
+
+        conn = get_connection()
+        cursor = conn.cursor()
+
+        processed_submissions = []
+        failed_submissions = []
+
+        # Step 1: preprocess and store each submission in DB
+        for student_zip_path in student_zip_paths:
+            encrypted_id = None
+
+            try:
+                student_zip_name = os.path.basename(student_zip_path)
+
+                # encrypted identifier based on zip name
+                encrypted_id = hashlib.sha256(
+                    Path(student_zip_name).stem.encode("utf-8")
+                ).hexdigest()
+
+                processed = preprocess_submission_zip(student_zip_path)
+
+                if not processed or not processed.get("valid_files"):
+                    failed_submissions.append({
+                        "encrypted_id": encrypted_id,
+                        "reason": "No valid source files found"
+                    })
+                    continue
+
+                # choose the processed text field your engine returns
+                processed_code = (
+                    processed.get("processed_code")
+                    or processed.get("combined_cleaned_text")
+                    or ""
+                )
+
+                if not processed_code.strip():
+                    failed_submissions.append({
+                        "encrypted_id": encrypted_id,
+                        "reason": "Processed submission text was empty"
+                    })
+                    continue
+
+                # duplicate check
+                cursor.execute("""
+                    SELECT COUNT(*)
+                    FROM [dbo].[Submission]
+                    WHERE assignment_key = ? AND encrypted_id = ?
+                """, (assignment_key, encrypted_id))
+
+                exists = cursor.fetchone()[0]
+
+                if exists:
+                    failed_submissions.append({
+                        "encrypted_id": encrypted_id,
+                        "reason": "Submission already exists for this assignment"
+                    })
+                    continue
+
+                cursor.execute("""
+                    INSERT INTO [dbo].[Submission]
+                    (assignment_key, file_data, encrypted_id, uploaded_at)
+                    VALUES (?, ?, ?, GETDATE())
+                """, (
+                    assignment_key,
+                    processed_code,
+                    encrypted_id
+                ))
+
+                processed_submissions.append({
+                    "encrypted_id": encrypted_id,
+                    "valid_files_count": len(processed.get("valid_files", []))
+                })
+
+            except Exception as inner_e:
+                failed_submissions.append({
+                    "encrypted_id": encrypted_id,
+                    "reason": str(inner_e)
+                })
+
+        conn.commit()
+
+        # Step 2: build comparison report from uploaded repository
         payload = build_comparison_report(
             repo_bytes,
             assignment_language=assignment_language,
@@ -545,29 +659,47 @@ def comparison_report():
             assignment_key=assignment_key,
         )
 
-        # ✅ SAVE TO DB
-        conn = get_connection()
-        cursor = conn.cursor()
+        # add repository processing summary into returned payload
+        payload["processed_count"] = len(processed_submissions)
+        payload["failed_count"] = len(failed_submissions)
+        payload["processed_submissions"] = processed_submissions
+        payload["failed_submissions"] = failed_submissions
+
+        # Step 3: save report JSON to DB
         cursor.execute("""
-        INSERT INTO comparison_reports (assignment_key, result_json, created_at)
-        VALUES (%s, %s, NOW())
+            INSERT INTO [dbo].[comparison_reports]
+            (assignment_key, result_json, created_at)
+            VALUES (?, ?, GETDATE())
         """, (
-        assignment_key,
-        json.dumps(payload)
+            assignment_key,
+            json.dumps(payload)
         ))
 
         conn.commit()
-        cursor.close()
-        conn.close()
 
         return jsonify(payload), 200
+
     except zipfile.BadZipFile:
+        if conn:
+            conn.rollback()
         return jsonify({"error": "Invalid ZIP format"}), 400
+
     except ValueError as ve:
+        if conn:
+            conn.rollback()
         return jsonify({"error": str(ve)}), 400
+
     except Exception as e:
+        if conn:
+            conn.rollback()
         print("COMPARISON REPORT ERROR:", e)
-        return jsonify({"error": "Failed to generate comparison report"}), 500
+        return jsonify({"error": f"Failed to generate comparison report: {str(e)}"}), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
 
 
 @app.route("/export-repository", methods=["GET"])
