@@ -25,8 +25,8 @@ const generateCode = () => {
   return code;
 };
 
-// Initial assignments for CS101
-const CS101_INITIAL_ASSIGNMENTS = [
+// Initial assignments for CS103
+const CS103_INITIAL_ASSIGNMENTS = [
   { id: '1', name: 'Assignment 1', code: 'ABC123XYZ789', allowedFiles: ['c', 'cpp'], createdDate: '2026-01-15' },
   { id: '2', name: 'Assignment 2', code: 'DEF456UVW012', allowedFiles: ['java'], createdDate: '2026-01-22' },
   { id: '3', name: 'Assignment 3', code: 'GHI789RST345', allowedFiles: ['c', 'cpp', 'java'], createdDate: '2026-01-29' },
