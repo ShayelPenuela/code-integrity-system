@@ -305,7 +305,7 @@ def upload_file():
     # Do not persist plaintext identifying data.
     safe_first_name = encrypt_submission_id(first_name)
     safe_last_name = encrypt_submission_id(last_name)
-    safe_student_number = encrypt_submission_id(student_id)
+    safe_student_number = encrypt_submission_id(student_number)
 
     submission_id = build_submission_id(
         safe_first_name or "",
@@ -346,7 +346,7 @@ def upload_file():
             cleaned_text = ""
             if isinstance(processed, dict):
                 cleaned_text = processed.get("combined_cleaned_text", "") or ""
-            submission_identifier = f"{first_name}_{last_name}_{student_number}"
+            submission_identifier = f"{safe_first_name}_{safe_last_name}_{safe_student_number}"
             cursor.execute("""
             INSERT INTO [dbo].[Submission]
             (assignment_key, file_data, encrypted_id, uploaded_at)
