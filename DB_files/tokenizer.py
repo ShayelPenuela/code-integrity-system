@@ -26,6 +26,141 @@ _CPP_DIRECTIVE = re.compile(r'^[ \t]*#.*$', re.M)
 _TOKEN_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*|\d+\.\d+|\d+')
 
 
+def _consume_quoted_literal(text: str, start: int, quote: str) -> Tuple[int, str]:
+    """Consume a normal quoted literal and return (next_index, placeholder)."""
+    i = start + 1
+    escaped = False
+    newline_count = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '\n':
+            newline_count += 1
+        if escaped:
+            escaped = False
+            i += 1
+            continue
+        if ch == '\\':
+            escaped = True
+            i += 1
+            continue
+        if ch == quote:
+            i += 1
+            break
+        i += 1
+
+    # Keep line structure stable for downstream line mapping.
+    return i, ' "STR" ' + ('\n' * newline_count)
+
+
+def _consume_java_text_block(text: str, start: int) -> Tuple[int, str]:
+    """Consume Java text block (\"\"\" ... \"\"\") and return (next_index, placeholder)."""
+    i = start + 3
+    n = len(text)
+    newline_count = 0
+    while i < n:
+        if text.startswith('"""', i):
+            i += 3
+            break
+        if text[i] == '\n':
+            newline_count += 1
+        i += 1
+    return i, ' "STR" ' + ('\n' * newline_count)
+
+
+def _consume_cpp_raw_string(text: str, start: int) -> Optional[Tuple[int, str]]:
+    """Consume C++ raw string literal R"delim(... )delim" if present."""
+    n = len(text)
+    if start + 2 >= n or text[start] != 'R' or text[start + 1] != '"':
+        return None
+
+    i = start + 2
+    delim_chars = []
+    while i < n and text[i] != '(':
+        ch = text[i]
+        if ch in {' ', '\\', ')', '"', '\n', '\r', '\t'}:
+            return None
+        delim_chars.append(ch)
+        i += 1
+    if i >= n or text[i] != '(':
+        return None
+
+    delim = ''.join(delim_chars)
+    i += 1
+    close_marker = ')' + delim + '"'
+    close_idx = text.find(close_marker, i)
+    if close_idx == -1:
+        body = text[i:]
+        newline_count = body.count('\n')
+        return n, ' "STR" ' + ('\n' * newline_count)
+
+    body = text[i:close_idx]
+    newline_count = body.count('\n')
+    return close_idx + len(close_marker), ' "STR" ' + ('\n' * newline_count)
+
+
+def _strip_comments_and_literals(text: str, lang: Optional[str]) -> str:
+    """Strip comments safely and normalize literals while preserving line breaks."""
+    out: List[str] = []
+    i = 0
+    n = len(text)
+
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ''
+
+        if ch == '/' and nxt == '/':
+            out.append('  ')
+            i += 2
+            while i < n and text[i] != '\n':
+                out.append(' ')
+                i += 1
+            continue
+
+        if ch == '/' and nxt == '*':
+            out.append('  ')
+            i += 2
+            while i < n:
+                if i + 1 < n and text[i] == '*' and text[i + 1] == '/':
+                    out.append('  ')
+                    i += 2
+                    break
+                out.append('\n' if text[i] == '\n' else ' ')
+                i += 1
+            continue
+
+        if lang == 'java' and text.startswith('"""', i):
+            next_i, repl = _consume_java_text_block(text, i)
+            out.append(repl)
+            i = next_i
+            continue
+
+        if lang == 'cpp' and ch == 'R':
+            raw = _consume_cpp_raw_string(text, i)
+            if raw is not None:
+                next_i, repl = raw
+                out.append(repl)
+                i = next_i
+                continue
+
+        if ch == '"':
+            next_i, repl = _consume_quoted_literal(text, i, '"')
+            out.append(repl)
+            i = next_i
+            continue
+
+        if ch == "'":
+            next_i, repl = _consume_quoted_literal(text, i, "'")
+            out.append(repl)
+            i = next_i
+            continue
+
+        out.append(ch)
+        i += 1
+
+    return ''.join(out)
+
+
 def preprocess_source(text: str, lang: Optional[str]) -> str:
     """Remove comments, strings/chars, (optionally) preprocessor lines; normalize whitespace.
     Also supports region markers to exclude boilerplate: any text between EXCLUDE-START and EXCLUDE-END is removed.
@@ -37,12 +172,9 @@ def preprocess_source(text: str, lang: Optional[str]) -> str:
     text = re.sub(r'EXCLUDE-START[\s\S]*?EXCLUDE-END', ' ', text, flags=re.S)
     text = re.sub(r'/\*\s*EXCLUDE-START\s*\*/[\s\S]*?/\*\s*EXCLUDE-END\s*\*/', ' ', text, flags=re.S)
     text = re.sub(r'//\s*EXCLUDE-START[\s\S]*?//\s*EXCLUDE-END', ' ', text, flags=re.S)
-    text = _BLOCK_COMMENTS.sub(' ', text)
-    text = _LINE_COMMENTS.sub('', text)
+    text = _strip_comments_and_literals(text, lang)
     if lang in {'c','cpp'}:
         text = _CPP_DIRECTIVE.sub(' ', text)
-    text = _STR_DQ.sub(' "STR" ', text)
-    text = _STR_SQ.sub(' ' , text)
     # collapse whitespace a bit but keep line structure
     text = re.sub(r'[\t\f\v]+', ' ', text)
     return text

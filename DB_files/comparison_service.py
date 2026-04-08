@@ -58,6 +58,81 @@ def _build_ngram_index(tokens: List[str], n: int) -> Tuple[Set[str], Dict[str, L
     return set(spans.keys()), spans
 
 
+def _iter_source_entries_from_zip_bytes(
+    zip_bytes: bytes,
+    lang: str,
+    prefix: str = "",
+) -> List[Tuple[str, bytes]]:
+    """Recursively extract source files from zip bytes, including nested zips."""
+    entries: List[Tuple[str, bytes]] = []
+    allowed = ALLOWED_EXTENSIONS[lang]
+
+    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as archive:
+        for member in archive.namelist():
+            if member.endswith("/"):
+                continue
+
+            data = archive.read(member)
+            display_member = f"{prefix}{member}" if prefix else member
+
+            if member.lower().endswith(".zip"):
+                try:
+                    nested = _iter_source_entries_from_zip_bytes(
+                        data,
+                        lang,
+                        prefix=f"{display_member}::",
+                    )
+                    entries.extend(nested)
+                except zipfile.BadZipFile:
+                    continue
+                continue
+
+            if not member.lower().endswith(allowed):
+                continue
+
+            detected = language.detect_language(member, data)
+            if detected and detected != lang:
+                continue
+
+            entries.append((display_member, data))
+
+    return entries
+
+
+def _parse_source_entries(
+    encrypted_student_id: str,
+    source_entries: List[Tuple[str, bytes]],
+    lang: str,
+    n: int,
+    winnow_window_size: int,
+) -> StudentSubmission:
+    files: List[StudentFile] = []
+
+    for member, raw in source_entries:
+        text = raw.decode("utf-8", errors="ignore")
+        pre = tokenizer.preprocess_source(text, lang)
+        tokens, positions = tokenizer.tokenize(pre, lang)
+        grams, spans = _build_ngram_index(tokens, n)
+        fingerprints = _winnow_fingerprints(tokens, n, winnow_window_size)
+        files.append(
+            StudentFile(
+                path=member,
+                content=pre,
+                tokens=tokens,
+                positions=positions,
+                grams=grams,
+                spans=spans,
+                fingerprints=fingerprints,
+            )
+        )
+
+    return StudentSubmission(
+        student_id=encrypted_student_id,
+        hash_id=_hash_display_id(encrypted_student_id),
+        files=files,
+    )
+
+
 def _hash_text_u64(value: str) -> int:
     digest = hashlib.sha1(value.encode("utf-8")).digest()
     return int.from_bytes(digest[:8], "big", signed=False)
@@ -161,9 +236,20 @@ def _multi_signal_risk_score(
     fingerprint_similarity: float,
     block_count: int,
     matched_file_count: int,
+    strongest_file_similarity: float = 0.0,
+    strong_file_match_count: int = 0,
 ) -> float:
     structure_signal = min(100.0, (block_count * 6.0) + (matched_file_count * 8.0))
-    risk_score = (0.5 * similarity) + (0.35 * fingerprint_similarity) + (0.15 * structure_signal)
+    strongest_file_signal = min(
+        100.0,
+        (strongest_file_similarity * 0.9) + (strong_file_match_count * 10.0),
+    )
+    risk_score = (
+        (0.30 * similarity)
+        + (0.20 * fingerprint_similarity)
+        + (0.15 * structure_signal)
+        + (0.35 * strongest_file_signal)
+    )
     return round(min(100.0, risk_score), 2)
 
 
@@ -172,17 +258,35 @@ def _multi_signal_risk_breakdown(
     fingerprint_similarity: float,
     block_count: int,
     matched_file_count: int,
+    strongest_file_similarity: float = 0.0,
+    strong_file_match_count: int = 0,
 ) -> Dict[str, float]:
     structure_signal = min(100.0, (block_count * 6.0) + (matched_file_count * 8.0))
-    similarity_component = 0.5 * similarity
-    fingerprint_component = 0.35 * fingerprint_similarity
+    strongest_file_signal = min(
+        100.0,
+        (strongest_file_similarity * 0.9) + (strong_file_match_count * 10.0),
+    )
+    similarity_component = 0.30 * similarity
+    fingerprint_component = 0.20 * fingerprint_similarity
     structure_component = 0.15 * structure_signal
+    strongest_file_component = 0.35 * strongest_file_signal
     return {
         "similarity_component": round(similarity_component, 2),
         "fingerprint_component": round(fingerprint_component, 2),
         "structure_component": round(structure_component, 2),
         "structure_signal": round(structure_signal, 2),
-        "risk_score": round(min(100.0, similarity_component + fingerprint_component + structure_component), 2),
+        "strongest_file_component": round(strongest_file_component, 2),
+        "strongest_file_signal": round(strongest_file_signal, 2),
+        "risk_score": round(
+            min(
+                100.0,
+                similarity_component
+                + fingerprint_component
+                + structure_component
+                + strongest_file_component,
+            ),
+            2,
+        ),
     }
 
 
@@ -193,76 +297,25 @@ def _parse_student_zip(
     n: int,
     winnow_window_size: int,
 ) -> StudentSubmission:
-    files: List[StudentFile] = []
-    allowed = ALLOWED_EXTENSIONS[lang]
-
-    with zipfile.ZipFile(io.BytesIO(student_zip_bytes), "r") as student_zip:
-        for member in student_zip.namelist():
-            if member.endswith("/"):
-                continue
-            if not member.lower().endswith(allowed):
-                continue
-
-            raw = student_zip.read(member)
-            detected = language.detect_language(member, raw)
-            if detected and detected != lang:
-                continue
-
-            text = raw.decode("utf-8", errors="ignore")
-            pre = tokenizer.preprocess_source(text, lang)
-            tokens, positions = tokenizer.tokenize(pre, lang)
-            grams, spans = _build_ngram_index(tokens, n)
-            fingerprints = _winnow_fingerprints(tokens, n, winnow_window_size)
-            files.append(
-                StudentFile(
-                    path=member,
-                    content=pre,
-                    tokens=tokens,
-                    positions=positions,
-                    grams=grams,
-                    spans=spans,
-                    fingerprints=fingerprints,
-                )
-            )
-
-    return StudentSubmission(
-    student_id=encrypted_student_id,
-    hash_id=_hash_display_id(encrypted_student_id),
-    files=files,
+    source_entries = _iter_source_entries_from_zip_bytes(student_zip_bytes, lang)
+    return _parse_source_entries(
+        encrypted_student_id,
+        source_entries,
+        lang,
+        n,
+        winnow_window_size,
     )
 
 
 def _collect_source_grams_from_zip_bytes(zip_bytes: bytes, lang: str, n: int) -> Set[str]:
     grams: Set[str] = set()
-    allowed = ALLOWED_EXTENSIONS[lang]
 
-    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as archive:
-        for member in archive.namelist():
-            if member.endswith("/"):
-                continue
-
-            data = archive.read(member)
-
-            # Support either a plain source zip or nested zips.
-            if member.lower().endswith(".zip"):
-                try:
-                    grams |= _collect_source_grams_from_zip_bytes(data, lang, n)
-                except zipfile.BadZipFile:
-                    continue
-                continue
-
-            if not member.lower().endswith(allowed):
-                continue
-
-            detected = language.detect_language(member, data)
-            if detected and detected != lang:
-                continue
-
-            text = data.decode("utf-8", errors="ignore")
-            pre = tokenizer.preprocess_source(text, lang)
-            tokens, _positions = tokenizer.tokenize(pre, lang)
-            gset, _spans = _build_ngram_index(tokens, n)
-            grams |= gset
+    for _member, data in _iter_source_entries_from_zip_bytes(zip_bytes, lang):
+        text = data.decode("utf-8", errors="ignore")
+        pre = tokenizer.preprocess_source(text, lang)
+        tokens, _positions = tokenizer.tokenize(pre, lang)
+        gset, _spans = _build_ngram_index(tokens, n)
+        grams |= gset
 
     return grams
 
@@ -271,35 +324,12 @@ def _collect_source_fingerprints_from_zip_bytes(
     zip_bytes: bytes, lang: str, n: int, winnow_window_size: int
 ) -> Set[int]:
     fingerprints: Set[int] = set()
-    allowed = ALLOWED_EXTENSIONS[lang]
 
-    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as archive:
-        for member in archive.namelist():
-            if member.endswith("/"):
-                continue
-
-            data = archive.read(member)
-
-            if member.lower().endswith(".zip"):
-                try:
-                    fingerprints |= _collect_source_fingerprints_from_zip_bytes(
-                        data, lang, n, winnow_window_size
-                    )
-                except zipfile.BadZipFile:
-                    continue
-                continue
-
-            if not member.lower().endswith(allowed):
-                continue
-
-            detected = language.detect_language(member, data)
-            if detected and detected != lang:
-                continue
-
-            text = data.decode("utf-8", errors="ignore")
-            pre = tokenizer.preprocess_source(text, lang)
-            tokens, _positions = tokenizer.tokenize(pre, lang)
-            fingerprints |= _winnow_fingerprints(tokens, n, winnow_window_size)
+    for _member, data in _iter_source_entries_from_zip_bytes(zip_bytes, lang):
+        text = data.decode("utf-8", errors="ignore")
+        pre = tokenizer.preprocess_source(text, lang)
+        tokens, _positions = tokenizer.tokenize(pre, lang)
+        fingerprints |= _winnow_fingerprints(tokens, n, winnow_window_size)
 
     return fingerprints
 
@@ -317,46 +347,105 @@ def _parse_outer_repo_submissions(
     skipped_entries = 0
     skipped_invalid_student_zips = 0
     skipped_empty_submissions = 0
+    grouped_plain_sources: Dict[str, List[Tuple[str, bytes]]] = {}
+
+    def _group_key_for_member(member_path: str) -> str:
+        norm = member_path.replace("\\", "/").strip("/")
+        if not norm:
+            return "root_submission"
+        parts = [p for p in norm.split("/") if p]
+        if len(parts) >= 2:
+            return parts[0]
+        return Path(parts[0]).stem or "root_submission"
+
+    def _unique_submission_id(base_id: str) -> str:
+        candidate = base_id
+        suffix = 2
+        existing_ids = {s.student_id for s in submissions}
+        while candidate in existing_ids:
+            candidate = f"{base_id}_{suffix}"
+            suffix += 1
+        return candidate
 
     with zipfile.ZipFile(io.BytesIO(repo_zip_bytes), "r") as outer_zip:
         for member in outer_zip.namelist():
             if member.endswith("/"):
                 continue
-            if not member.lower().endswith(".zip"):
-                skipped_entries += 1
+            if member.lower().endswith(".zip"):
+                student_zip_bytes = outer_zip.read(member)
+                plain_student_id = Path(member).stem
+                plain_student_id = _unique_submission_id(plain_student_id)
+
+                if encrypt_submission_id_fn is not None:
+                    encrypted_student_id = encrypt_submission_id_fn(plain_student_id)
+                else:
+                    encrypted_student_id = plain_student_id
+
+                try:
+                    submission = _parse_student_zip(
+                        encrypted_student_id,
+                        student_zip_bytes,
+                        lang,
+                        ngram_size,
+                        winnow_window_size,
+                    )
+                except zipfile.BadZipFile:
+                    skipped_invalid_student_zips += 1
+                    continue
+
+                if explicit_boiler_grams:
+                    for f in submission.files:
+                        f.grams = f.grams - explicit_boiler_grams
+                if explicit_boiler_fingerprints:
+                    for f in submission.files:
+                        f.fingerprints = f.fingerprints - explicit_boiler_fingerprints
+
+                if submission.files:
+                    submissions.append(submission)
+                else:
+                    skipped_empty_submissions += 1
                 continue
 
-            student_zip_bytes = outer_zip.read(member)
-            plain_student_id = Path(member).stem
-
-            if encrypt_submission_id_fn is not None:
-                encrypted_student_id = encrypt_submission_id_fn(plain_student_id)
-            else:
-                encrypted_student_id = plain_student_id
-
-            try:
-                submission = _parse_student_zip(
-                    encrypted_student_id,
-                    student_zip_bytes,
-                    lang,
-                    ngram_size,
-                    winnow_window_size,
+            lower_member = member.lower()
+            if lower_member.endswith(ALLOWED_EXTENSIONS[lang]):
+                source_bytes = outer_zip.read(member)
+                detected = language.detect_language(member, source_bytes)
+                if detected and detected != lang:
+                    skipped_entries += 1
+                    continue
+                grouped_plain_sources.setdefault(_group_key_for_member(member), []).append(
+                    (member, source_bytes)
                 )
-            except zipfile.BadZipFile:
-                skipped_invalid_student_zips += 1
                 continue
 
-            if explicit_boiler_grams:
-                for f in submission.files:
-                    f.grams = f.grams - explicit_boiler_grams
-            if explicit_boiler_fingerprints:
-                for f in submission.files:
-                    f.fingerprints = f.fingerprints - explicit_boiler_fingerprints
+            skipped_entries += 1
 
-            if submission.files:
-                submissions.append(submission)
-            else:
-                skipped_empty_submissions += 1
+    for plain_student_id, source_entries in grouped_plain_sources.items():
+        unique_id = _unique_submission_id(plain_student_id)
+        if encrypt_submission_id_fn is not None:
+            encrypted_student_id = encrypt_submission_id_fn(unique_id)
+        else:
+            encrypted_student_id = unique_id
+
+        submission = _parse_source_entries(
+            encrypted_student_id,
+            source_entries,
+            lang,
+            ngram_size,
+            winnow_window_size,
+        )
+
+        if explicit_boiler_grams:
+            for f in submission.files:
+                f.grams = f.grams - explicit_boiler_grams
+        if explicit_boiler_fingerprints:
+            for f in submission.files:
+                f.fingerprints = f.fingerprints - explicit_boiler_fingerprints
+
+        if submission.files:
+            submissions.append(submission)
+        else:
+            skipped_empty_submissions += 1
 
     return submissions, skipped_entries, skipped_invalid_student_zips, skipped_empty_submissions
 
@@ -467,6 +556,9 @@ def build_comparison_report(
                     {
                         "file_a": left_file.path,
                         "file_b": right_file.path,
+                        "left_gram_count": len(left_file.grams),
+                        "right_gram_count": len(right_file.grams),
+                        "union_gram_count": len(union_file),
                         "similarity": round(file_similarity, 2),
                         "fingerprint_similarity": round(file_fingerprint_similarity, 2),
                         "risk_score": _multi_signal_risk_score(
@@ -496,11 +588,23 @@ def build_comparison_report(
 
         matched_file_pairs.sort(key=lambda x: x["risk_score"], reverse=True)
         pair_block_count = sum(file_pair["block_count"] for file_pair in matched_file_pairs)
+        substantial_file_pairs = [
+            fp for fp in matched_file_pairs if fp.get("union_gram_count", 0) >= 20
+        ]
+        strongest_file_similarity = max(
+            (file_pair["similarity"] for file_pair in substantial_file_pairs),
+            default=0.0,
+        )
+        strong_file_match_count = sum(
+            1 for file_pair in substantial_file_pairs if file_pair["similarity"] >= 70.0
+        )
         pair_risk_score = _multi_signal_risk_score(
             overall_similarity,
             overall_fingerprint_similarity,
             pair_block_count,
             len(matched_file_pairs),
+            strongest_file_similarity,
+            strong_file_match_count,
         )
 
         # Proper decryption logic here
@@ -535,6 +639,8 @@ def build_comparison_report(
                     overall_fingerprint_similarity,
                     pair_block_count,
                     len(matched_file_pairs),
+                    strongest_file_similarity,
+                    strong_file_match_count,
                 ),
                 "matched_file_pairs": matched_file_pairs[:12],
             }
@@ -660,6 +766,9 @@ def build_cross_repository_report(
                         {
                             "file_a": left_file.path,
                             "file_b": right_file.path,
+                            "left_gram_count": len(left_file.grams),
+                            "right_gram_count": len(right_file.grams),
+                            "union_gram_count": len(union_file),
                             "similarity": round(file_similarity, 2),
                             "fingerprint_similarity": round(file_fingerprint_similarity, 2),
                             "risk_score": _multi_signal_risk_score(
@@ -689,6 +798,16 @@ def build_cross_repository_report(
 
             matched_file_pairs.sort(key=lambda x: x["risk_score"], reverse=True)
             pair_block_count = sum(file_pair["block_count"] for file_pair in matched_file_pairs)
+            substantial_file_pairs = [
+                fp for fp in matched_file_pairs if fp.get("union_gram_count", 0) >= 20
+            ]
+            strongest_file_similarity = max(
+                (file_pair["similarity"] for file_pair in substantial_file_pairs),
+                default=0.0,
+            )
+            strong_file_match_count = sum(
+                1 for file_pair in substantial_file_pairs if file_pair["similarity"] >= 70.0
+            )
 
             left_real_id = left_sub.student_id
             right_real_id = right_sub.student_id
@@ -707,6 +826,8 @@ def build_cross_repository_report(
                 overall_fingerprint_similarity,
                 pair_block_count,
                 len(matched_file_pairs),
+                strongest_file_similarity,
+                strong_file_match_count,
             )
 
             pairs.append(
@@ -728,6 +849,8 @@ def build_cross_repository_report(
                         overall_fingerprint_similarity,
                         pair_block_count,
                         len(matched_file_pairs),
+                        strongest_file_similarity,
+                        strong_file_match_count,
                     ),
                     "matched_file_pairs": matched_file_pairs[:12],
                 }
