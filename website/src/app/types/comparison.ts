@@ -62,7 +62,7 @@ export interface ComparisonReport {
   skipped_empty_submissions?: number;
   suppress_boilerplate: boolean;
   boilerplate_ngrams_removed: number;
-  comparison_mode?: "internal" | "external_vs_assignment";
+  comparison_mode?: "internal" | "external_vs_assignment" | "external_only";
   allow_repo_download?: boolean;
   target_assignment_key?: string;
   retention_days?: number;

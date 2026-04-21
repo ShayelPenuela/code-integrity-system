@@ -3,7 +3,6 @@ from datetime import datetime
 import bcrypt
 from flask import Flask, request, jsonify, send_from_directory, session, send_file
 from flask_cors import CORS
-from db import get_connection
 from dotenv import load_dotenv
 import zipfile
 import os
@@ -20,12 +19,12 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken
 
 
-
-
-# Ensure we always import the local comparison_service module from DB_files.
+# Ensure local DB and comparison modules resolve when importing from the repo root.
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 if CURRENT_DIR not in sys.path:
     sys.path.insert(0, CURRENT_DIR)
+
+from db import get_connection
 
 from comparison_service import build_comparison_report, build_cross_repository_report
 
@@ -96,6 +95,41 @@ def _source_extension_for_language(assignment_language: str) -> str:
     if lang == "cpp":
         return ".cpp"
     return ".txt"
+
+
+def _resolve_assignment_language(assignment_key: str) -> str:
+    conn = None
+    cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT file_type
+            FROM [dbo].[Assignment]
+            WHERE assignment_key = ?
+            """,
+            (assignment_key,),
+        )
+        row = cursor.fetchone()
+        if not row or not row[0]:
+            raise ValueError("Could not determine assignment language for assignmentKey")
+
+        file_type = str(row[0]).strip().lower()
+        if file_type in {"java", "c", "cpp"}:
+            return file_type
+        if file_type.endswith(".java"):
+            return "java"
+        if file_type.endswith(".c") and not file_type.endswith(".cpp"):
+            return "c"
+        if file_type.endswith(".cpp"):
+            return "cpp"
+        raise ValueError("Could not determine assignment language for assignmentKey")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
 
 
 def build_repo_zip_from_db_submissions(assignment_key: str, assignment_language: str) -> tuple[bytes, int]:
@@ -271,7 +305,7 @@ def upload_file():
     # Do not persist plaintext identifying data.
     safe_first_name = encrypt_submission_id(first_name)
     safe_last_name = encrypt_submission_id(last_name)
-    safe_student_number = encrypt_submission_id(student_id)
+    safe_student_number = encrypt_submission_id(student_number)
 
     submission_id = build_submission_id(
         safe_first_name or "",
@@ -312,7 +346,7 @@ def upload_file():
             cleaned_text = ""
             if isinstance(processed, dict):
                 cleaned_text = processed.get("combined_cleaned_text", "") or ""
-            submission_identifier = f"{first_name}_{last_name}_{student_number}"
+            submission_identifier = f"{safe_first_name}_{safe_last_name}_{safe_student_number}"
             cursor.execute("""
             INSERT INTO [dbo].[Submission]
             (assignment_key, file_data, encrypted_id, uploaded_at)
@@ -693,16 +727,16 @@ def comparison_report():
     repo_zip = request.files.get("repoZip")
 
     # Check assignment language
-    assignment_language = (request.form.get("assignmentLanguage") or "").strip().lower()
-    if assignment_language not in {"java", "c", "cpp"}:
-        return jsonify({
-            "error": "assignmentLanguage must be one of: java, c, cpp",
-            "received": assignment_language
-        }), 400
-
     assignment_key = (request.form.get("assignmentKey") or "").strip()
     if not assignment_key:
         return jsonify({"error": "Missing assignmentKey"}), 400
+
+    assignment_language = (request.form.get("assignmentLanguage") or "").strip().lower()
+    if assignment_language not in {"java", "c", "cpp"}:
+        try:
+            assignment_language = _resolve_assignment_language(assignment_key)
+        except ValueError as ve:
+            return jsonify({"error": str(ve)}), 400
 
     suppress_boilerplate = (request.form.get("suppressBoilerplate") or "false").lower() == "true"
     boilerplate_zip = request.files.get("boilerplateZip")
@@ -923,13 +957,27 @@ def external_comparison_report():
     if not external_repo_zip.filename or not external_repo_zip.filename.lower().endswith(".zip"):
         return jsonify({"error": "externalRepoZip must be a .zip file"}), 400
 
-    assignment_language = (request.form.get("assignmentLanguage") or "").strip().lower()
-    if assignment_language not in {"java", "c", "cpp"}:
-        return jsonify({"error": "assignmentLanguage must be one of: java, c, cpp"}), 400
-
+    compare_mode_raw = (request.form.get("compareAgainstAssignment") or "").strip().lower()
+    compare_against_assignment = compare_mode_raw in {"true", "1", "yes", "on"}
     target_assignment_key = (request.form.get("targetAssignmentKey") or "").strip()
-    if not target_assignment_key:
-        return jsonify({"error": "Missing targetAssignmentKey"}), 400
+    assignment_language = (request.form.get("assignmentLanguage") or "").strip().lower()
+
+    # Be lenient with stale or cached clients: if language is provided but target key is missing,
+    # treat the request as external-only instead of failing with Missing targetAssignmentKey.
+    if compare_against_assignment and not target_assignment_key and assignment_language in {"java", "c", "cpp"}:
+        compare_against_assignment = False
+
+    if compare_against_assignment:
+        if not target_assignment_key:
+            return jsonify({"error": "Missing targetAssignmentKey"}), 400
+        if assignment_language not in {"java", "c", "cpp"}:
+            try:
+                assignment_language = _resolve_assignment_language(target_assignment_key)
+            except ValueError as ve:
+                return jsonify({"error": str(ve)}), 400
+    else:
+        if assignment_language not in {"java", "c", "cpp"}:
+            return jsonify({"error": "assignmentLanguage must be one of: java, c, cpp"}), 400
 
     suppress_boilerplate = (request.form.get("suppressBoilerplate") or "false").lower() == "true"
     boilerplate_zip = request.files.get("boilerplateZip")
@@ -944,33 +992,48 @@ def external_comparison_report():
     if not external_repo_bytes:
         return jsonify({"error": "Uploaded external repository zip is empty"}), 400
 
-    safe_target_key = secure_filename(target_assignment_key)
-    baseline_repo_path = os.path.join(ASSIGNMENT_REPOS, f"{safe_target_key}.zip")
-    if os.path.exists(baseline_repo_path):
-        with open(baseline_repo_path, "rb") as baseline_file:
-            baseline_repo_bytes = baseline_file.read()
-    else:
-        try:
-            baseline_repo_bytes, _count = build_repo_zip_from_db_submissions(target_assignment_key, assignment_language)
-        except ValueError:
-            return jsonify({"error": "No repository or submissions found for targetAssignmentKey"}), 404
-
     try:
-        payload = build_cross_repository_report(
-            external_repo_zip_bytes=external_repo_bytes,
-            baseline_repo_zip_bytes=baseline_repo_bytes,
-            assignment_language=assignment_language,
-            boilerplate_zip_bytes=boilerplate_bytes,
-            suppress_boilerplate=suppress_boilerplate,
-            assignment_key=target_assignment_key,
-            encrypt_submission_id_fn=encrypt_submission_id,
-            decrypt_submission_id_fn=decrypt_submission_id,
-        )
-        payload["allow_repo_download"] = False
-        payload["target_assignment_key"] = target_assignment_key
-        payload["retention_days"] = EXTERNAL_RUN_RETENTION_DAYS
+        if compare_against_assignment:
+            safe_target_key = secure_filename(target_assignment_key)
+            baseline_repo_path = os.path.join(ASSIGNMENT_REPOS, f"{safe_target_key}.zip")
+            if os.path.exists(baseline_repo_path):
+                with open(baseline_repo_path, "rb") as baseline_file:
+                    baseline_repo_bytes = baseline_file.read()
+            else:
+                try:
+                    baseline_repo_bytes, _count = build_repo_zip_from_db_submissions(target_assignment_key, assignment_language)
+                except ValueError:
+                    return jsonify({"error": "No repository or submissions found for targetAssignmentKey"}), 404
 
-        persist_external_run(int(teacher_id), target_assignment_key, payload)
+            payload = build_cross_repository_report(
+                external_repo_zip_bytes=external_repo_bytes,
+                baseline_repo_zip_bytes=baseline_repo_bytes,
+                assignment_language=assignment_language,
+                boilerplate_zip_bytes=boilerplate_bytes,
+                suppress_boilerplate=suppress_boilerplate,
+                assignment_key=target_assignment_key,
+                encrypt_submission_id_fn=encrypt_submission_id,
+                decrypt_submission_id_fn=decrypt_submission_id,
+            )
+            payload["comparison_mode"] = "external_vs_assignment"
+            payload["allow_repo_download"] = False
+            payload["target_assignment_key"] = target_assignment_key
+            payload["retention_days"] = EXTERNAL_RUN_RETENTION_DAYS
+            persist_external_run(int(teacher_id), target_assignment_key, payload)
+        else:
+            payload = build_comparison_report(
+                external_repo_bytes,
+                assignment_language=assignment_language,
+                boilerplate_zip_bytes=boilerplate_bytes,
+                suppress_boilerplate=suppress_boilerplate,
+                assignment_key="",
+                encrypt_submission_id_fn=encrypt_submission_id,
+                decrypt_submission_id_fn=decrypt_submission_id,
+            )
+            payload["comparison_mode"] = "external_only"
+            payload["allow_repo_download"] = False
+            payload["retention_days"] = EXTERNAL_RUN_RETENTION_DAYS
+
         return jsonify(payload), 200
     except zipfile.BadZipFile:
         return jsonify({"error": "Invalid ZIP format"}), 400
