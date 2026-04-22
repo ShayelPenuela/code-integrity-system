@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Plus, Search, BookOpen, Calendar, Edit2, LogOut as LeaveIcon, X } from 'lucide-react';
+import { apiUrl } from '../utils/api';
 
 interface Course {
   id: string;
@@ -30,33 +31,28 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
   const [selectedSemester, setSelectedSemester] = useState('fall');
   const [selectedYear, setSelectedYear] = useState('2026');
   const [searchQuery, setSearchQuery] = useState('');
-  const [enrolledCourses, setEnrolledCourses] = useState<EnrolledCourse[]>([]);
   const [editingCourse, setEditingCourse] = useState<string | null>(null);
   const [editCode, setEditCode] = useState('');
   const [editName, setEditName] = useState('');
   const [editSemester, setEditSemester] = useState('');
   const [editYear, setEditYear] = useState('');
+  
 
   // Available courses that teacher can join
+  const [myCourses, setMyCourses] = useState<EnrolledCourse[]>([]);
   const [availableCourses, setAvailableCourses] = useState<Course[]>([]);
 
   useEffect(() => {
-    fetch("https://unliquescent-helen-snowier.ngrok-free.dev/get_courses")
-      .then(res => res.json())
-      .then(data => {
-        setAvailableCourses(
-          data.map((c: any) => ({
-            id: c.id,
-            code: c.code,
-            name: c.name,
-            semester: c.semester,
-            year: c.year,
-            instructor: c.instructor,
-          }))
-        );
-      })
-      .catch(err => console.error("Failed to fetch courses:", err));
+    fetch(apiUrl("/my_courses"), { credentials: "include" })
+      .then(r => r.json())
+      .then(setMyCourses);
+
+    fetch(apiUrl("/available_courses"), { credentials: "include" })
+      .then(r => r.json())
+      .then(setAvailableCourses);
   }, []);
+
+  
 
   // Generate year options (current year and next 5 years)
   const currentYear = 2026;
@@ -64,32 +60,23 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
 
   // Filter courses by search query and exclude already enrolled courses
   const filteredCourses = availableCourses.filter(course => {
-    const isEnrolled = enrolledCourses.some(ec => ec.id === course.id);
+    const isEnrolled = myCourses.some(ec => ec.id === course.id);
     const matchesSearch =
       course.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
       course.name.toLowerCase().includes(searchQuery.toLowerCase());
     return !isEnrolled && matchesSearch;
   });
 
-  // const handleCreateCourse = (e: React.FormEvent) => {
-  //   e.preventDefault();
-  //   if (courseName.trim()) {
-  //     // Generate a unique course ID
-  //     const courseId = `COURSE${enrolledCourses.length + 1}`;
-  //     const newCourse: EnrolledCourse = {
-  //       id: courseId,
-  //       code: courseCode,
-  //       name: courseName,
-  //       semester: selectedSemester.charAt(0).toUpperCase() + selectedSemester.slice(1),
-  //       year: selectedYear,
-  //     };
-  //     setEnrolledCourses([...enrolledCourses, newCourse]);
-  //     setCourseCode('');
-  //     setCourseName('');
-  //     setSelectedSemester('fall');
-  //     setSelectedYear('2026');
-  //   }
-  // };
+  const refreshAll = async () => {
+    const [myRes, availRes] = await Promise.all([
+      fetch(apiUrl("/my_courses"), { credentials: "include" }),
+      fetch(apiUrl("/available_courses"), { credentials: "include" }),
+    ]);
+
+    setMyCourses(await myRes.json());
+    setAvailableCourses(await availRes.json());
+  };
+
   const handleCreateCourse = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -99,7 +86,7 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
     }
 
     try {
-      const response = await fetch("https://unliquescent-helen-snowier.ngrok-free.dev//create_course", {
+      const response = await fetch(apiUrl("/create_course"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -120,15 +107,7 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
         return;
       }
 
-      const newCourse = {
-        id: result.course_id.toString(),
-        code: courseCode,
-        name: courseName,
-        semester: selectedSemester,
-        year: selectedYear,
-      };
-
-      setEnrolledCourses([...enrolledCourses, newCourse]);
+      await refreshAll();
 
     } catch (err) {
       console.error(err);
@@ -136,15 +115,24 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
     }
   };
 
-  const handleJoinCourse = (course: Course) => {
-    const newCourse: EnrolledCourse = {
-      id: course.id,
-      code: course.code,
-      name: course.name,
-      semester: course.semester,
-      year: course.year,
-    };
-    setEnrolledCourses([...enrolledCourses, newCourse]);
+  
+
+  const handleJoinCourse = async (course: Course) => {
+    try {
+      await fetch(apiUrl("/join_course"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ course_id: course.id }),
+      });
+
+      // refresh from backend
+      await refreshAll();
+
+    } catch (err) {
+      console.error(err);
+      alert("Failed to join course");
+    }
   };
 
   const handleStartEdit = (course: EnrolledCourse) => {
@@ -155,13 +143,28 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
     setEditYear(course.year);
   };
 
-  const handleSaveEdit = (courseId: string) => {
-    setEnrolledCourses(enrolledCourses.map(course => 
-      course.id === courseId 
-        ? { ...course, code: editCode, name: editName, semester: editSemester.charAt(0).toUpperCase() + editSemester.slice(1), year: editYear }
-        : course
-    ));
-    setEditingCourse(null);
+  const handleSaveEdit = async (courseId: string) => {
+    try {
+      await fetch(apiUrl("/update_course"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          course_id: courseId,
+          code: editCode,
+          name: editName,
+          semester: editSemester,
+          year: editYear,
+        }),
+      });
+
+      await refreshAll();   // ✅ needed
+      setEditingCourse(null);
+
+    } catch (err) {
+      console.error(err);
+      alert("Failed to update course");
+    }
   };
 
   const handleCancelEdit = () => {
@@ -172,9 +175,22 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
     setEditYear('');
   };
 
-  const handleLeaveCourse = (courseId: string) => {
-    if (confirm('Are you sure you want to leave this course? You can rejoin it later.')) {
-      setEnrolledCourses(enrolledCourses.filter(course => course.id !== courseId));
+  const handleLeaveCourse = async (courseId: string) => {
+    if (!confirm("Leave this course?")) return;
+
+    try {
+      await fetch(apiUrl("/leave_course"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ course_id: courseId }),
+      });
+
+      await refreshAll();
+
+    } catch (err) {
+      console.error(err);
+      alert("Failed to leave course");
     }
   };
 
@@ -201,9 +217,9 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
         {/* Current Courses Section - Always show */}
         <div className="mb-8 bg-[#fffdde] rounded-lg p-6 shadow-lg">
           <h2 className="text-2xl font-bold text-[#cc0000] mb-4">Current Courses</h2>
-          {enrolledCourses.length > 0 ? (
+          {myCourses.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {enrolledCourses.map(course => (
+              {myCourses.map(course => (
                 <div
                   key={course.id}
                   className="border-2 border-[#cc0000]/20 rounded-lg p-4 hover:border-[#cc0000] transition-colors"

@@ -1194,74 +1194,32 @@ def get_courses():
 
     return jsonify(courses)
 
-# @app.route("/create-course", methods=["POST"])
-# def create_course():
-#     data = request.get_json()
+@app.route("/my_courses", methods=["GET"])
+def my_courses():
+    teacher_id = session.get("teacher_id")
 
-#     if not data:    
-#         return jsonify({"error": "Missing JSON body"}), 400
+    conn = get_connection()
+    cursor = conn.cursor()
 
-#     # Extracting the 4 fields from your Course table screenshot
-#     course_name = data.get("course_name")
-#     year = data.get("year")           # DB expects integer
-#     semester = data.get("semester")
-#     course_code = data.get("course_code") # Matching the typo 'course_code' from your DB screenshot
+    cursor.execute("""
+        SELECT c.course_id, c.course_code, c.course_name, c.semester, c.year
+        FROM Course c
+        JOIN TeacherCourse tc ON tc.course_id = c.course_id
+        WHERE tc.teacher_id = ? AND tc.is_active = 1
+    """, (teacher_id,))
 
-#     # Validation
-#     if not course_name:
-#         return jsonify({"error": "Please enter a name for the course"}), 400
-#     if not year:
-#         return jsonify({"error": "Year is required"}), 400
-#     if not semester:
-#         return jsonify({"error": "Please select a semester"}), 400
-#     if not course_code:
-#         return jsonify({"error": "Course code is required"}), 400
+    rows = cursor.fetchall()
 
-#     conn = None
-#     cursor = None
-
-#     try:
-#         conn = get_connection()
-#         cursor = conn.cursor()
-
-#         # Inserting into the [Course] table based on your schema
-#         cursor.execute("""
-#             INSERT INTO [dbo].[Course] (course_name, year, semester, course_code)
-#             VALUES (?, ?, ?, ?)
-#         """, (course_name, year, semester, course_code))
-
-#         conn.commit()
-
-#         return jsonify({"message": "Course created successfully"}), 201
-
-#     except Exception as e:
-#         if conn:
-#             conn.rollback()
-#         print("DATABASE ERROR:", e)
-        
-#         # Local fallback logic (matching your assignment style)
-#         fallback_path = os.path.join(TEACHER_UPLOADS, "courses_fallback.jsonl")
-#         fallback_record = {
-#             "course_name": course_name,
-#             "year": year,
-#             "semester": semester,
-#             "course_code": course_code,
-#             "stored_in": "local_fallback",
-#             "db_error": str(e),
-#         }
-#         with open(fallback_path, "a", encoding="utf-8") as fallback_file:
-#             fallback_file.write(json.dumps(fallback_record) + "\n")
-
-#         return jsonify({
-#             "message": "Course created locally (database unavailable)",
-#             "stored_locally": True,
-#         }), 201
-
-#     finally:
-#         if cursor:
-#             cursor.close()
-#         if conn:
-#             conn.close()
+    return jsonify([
+        {
+            "id": r[0],
+            "code": r[1],
+            "name": r[2],
+            "semester": r[3],
+            "year": r[4],
+        }
+        for r in rows
+    ])
 
 def keep_db_alive():
     while True:
@@ -1278,6 +1236,77 @@ def keep_db_alive():
         purge_expired_external_runs()
 
         time.sleep(300)  # every 5 minutes
+
+@app.route("/available_courses", methods=["GET"])
+def available_courses():
+    teacher_id = session.get("teacher_id")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        SELECT c.course_id, c.course_code, c.course_name
+        FROM Course c
+        WHERE c.course_id NOT IN (
+            SELECT course_id
+            FROM TeacherCourse
+            WHERE teacher_id = ? AND is_active = 1
+        )
+    """, (teacher_id,))
+
+    rows = cursor.fetchall()
+
+    return jsonify([
+        {
+            "id": r[0],
+            "code": r[1],
+            "name": r[2],
+        }
+        for r in rows
+    ])
+
+@app.route("/join_course", methods=["POST"])
+def join_course():
+    teacher_id = session.get("teacher_id")
+    data = request.get_json()
+    course_id = data["course_id"]
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        MERGE TeacherCourse AS target
+        USING (SELECT ? AS teacher_id, ? AS course_id) AS source
+        ON target.teacher_id = source.teacher_id AND target.course_id = source.course_id
+        WHEN MATCHED THEN
+            UPDATE SET is_active = 1, left_at = NULL
+        WHEN NOT MATCHED THEN
+            INSERT (teacher_id, course_id, is_active, joined_at)
+            VALUES (?, ?, 1, GETDATE());
+    """, (teacher_id, course_id, teacher_id, course_id))
+
+    conn.commit()
+
+    return jsonify({"message": "Joined course"})
+
+@app.route("/leave_course", methods=["POST"])
+def leave_course():
+    teacher_id = session.get("teacher_id")
+    data = request.get_json()
+    course_id = data["course_id"]
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        UPDATE TeacherCourse
+        SET is_active = 0, left_at = GETDATE()
+        WHERE teacher_id = ? AND course_id = ?
+    """, (teacher_id, course_id))
+
+    conn.commit()
+
+    return jsonify({"message": "Left course"})
 
 def update_azure_firewall():
     if (os.getenv("AZURE_FIREWALL_AUTO_UPDATE", "false").strip().lower() != "true"):
