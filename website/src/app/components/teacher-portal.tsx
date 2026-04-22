@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { LogOut, FileText, Settings, ClipboardList, Shield, FlaskConical, ArrowLeft } from 'lucide-react';
 import { CodeComparisonView } from '@/app/components/code-comparison-view';
 import { AssignmentsView } from '@/app/components/assignments-view';
@@ -20,10 +20,7 @@ export function TeacherPortal({ onSignOut, onBack }: TeacherPortalProps) {
   const [selectedAssignment, setSelectedAssignment] = useState('1');
   const [comparisonReport, setComparisonReport] = useState<ComparisonReport | null>(null);
 
-  const courses = [
-    { id: 'CS103', name: 'Introduction to Programming' },
-    { id: 'CS201', name: 'Data Structures' },
-  ];
+  const [courses, setCourses] = useState<{ id: string; name: string }[]>([]);
 
   const tabs = [
     { id: 'plagiarism' as TabType, label: 'Plagiarism Detection', icon: Shield },
@@ -32,6 +29,22 @@ export function TeacherPortal({ onSignOut, onBack }: TeacherPortalProps) {
     { id: 'assignments' as TabType, label: 'Assignments', icon: ClipboardList },
     { id: 'settings' as TabType, label: 'Class Settings', icon: Settings },
   ];
+
+  useEffect(() => {
+    fetch("https://unliquescent-helen-snowier.ngrok-free.dev/get_courses")
+      .then(res => res.json())
+      .then(data => {
+        setCourses(data);
+
+        // Optional: auto-select first course
+        if (data.length > 0) {
+          setSelectedCourse(data[0].id);
+        }
+      })
+      .catch(err => {
+        console.error("Failed to fetch courses:", err);
+      });
+  }, []);
 
   return (
     <div className="size-full bg-[#cc0000] flex flex-col">
@@ -67,7 +80,7 @@ export function TeacherPortal({ onSignOut, onBack }: TeacherPortalProps) {
           >
             {courses.map((course) => (
               <option key={course.id} value={course.id}>
-                {course.id} - {course.name}
+                {course.name}
               </option>
             ))}
           </select>

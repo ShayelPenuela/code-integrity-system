@@ -1149,6 +1149,50 @@ def get_assignments():
         cursor.close()
         conn.close()
 
+@app.route("/create_course", methods=["POST"])
+def create_course():
+    data = request.json
+
+    course_name = data["course_name"]
+    course_code = data["course_code"]
+    semester = data["semester"]
+    year = data["year"]
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        INSERT INTO [dbo].[Course] (course_code, course_name, semester, year)
+        OUTPUT INSERTED.course_code
+        VALUES (?, ?, ?, ?)
+    """, course_code, course_name, semester, year)
+
+    course_id = cursor.fetchone()[0]
+    conn.commit()
+
+    return jsonify({"course_id": course_id})
+
+@app.route("/get_courses", methods=["GET"])
+def get_courses():
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT course_id, course_code, course_name, semester, year FROM [dbo].[Course]")
+
+    rows = cursor.fetchall()
+
+    courses = []
+    for row in rows:
+        courses.append({
+            "id": str(row[0]),
+            "name": row[2],
+            "semester": row[3],
+            "year": str(row[4]),
+            "instructor": "N/A"  # optional
+        })
+
+    return jsonify(courses)
+
 # @app.route("/create-course", methods=["POST"])
 # def create_course():
 #     data = request.get_json()

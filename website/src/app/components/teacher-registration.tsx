@@ -111,8 +111,8 @@ export function TeacherRegistration({ onBack, onRegistrationComplete }: TeacherR
     return (
       <div className="size-full bg-[#cc0000] flex flex-col relative">
         {/* Teacher Portal Banner */}
-        <div className="bg-[#fffdde] py-4 px-8 shadow-md">
-          <h2 className="text-2xl font-bold text-[#1a1a1a]">Teacher Portal</h2>
+        <div className="bg-[#6D0808] py-4 px-8 shadow-md">
+          <h2 className="text-2xl font-bold text-[#fffdde]">Teacher Portal</h2>
         </div>
 
         <div className="flex-1 flex items-center justify-center">
