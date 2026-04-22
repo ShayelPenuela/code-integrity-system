@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, Search, BookOpen, Calendar, Edit2, LogOut as LeaveIcon, X } from 'lucide-react';
 
 interface Course {
   id: string;
+  code: string;
   name: string;
   semester: string;
   year: string;
@@ -37,10 +38,25 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
   const [editYear, setEditYear] = useState('');
 
   // Available courses that teacher can join
-  const availableCourses: Course[] = [
-    { id: 'CS103', name: 'Introduction to Programming', semester: 'Fall', year: '2026', instructor: 'Dr. Smith' },
-    { id: 'CS102', name: 'Data Structures and Algorithms', semester: 'Spring', year: '2026', instructor: 'Dr. Johnson' },
-  ];
+  const [availableCourses, setAvailableCourses] = useState<Course[]>([]);
+
+  useEffect(() => {
+    fetch("https://unliquescent-helen-snowier.ngrok-free.dev/get_courses")
+      .then(res => res.json())
+      .then(data => {
+        setAvailableCourses(
+          data.map((c: any) => ({
+            id: c.id,
+            code: c.code,
+            name: c.name,
+            semester: c.semester,
+            year: c.year,
+            instructor: c.instructor,
+          }))
+        );
+      })
+      .catch(err => console.error("Failed to fetch courses:", err));
+  }, []);
 
   // Generate year options (current year and next 5 years)
   const currentYear = 2026;
@@ -49,84 +65,81 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
   // Filter courses by search query and exclude already enrolled courses
   const filteredCourses = availableCourses.filter(course => {
     const isEnrolled = enrolledCourses.some(ec => ec.id === course.id);
-    const matchesSearch = course.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    const matchesSearch =
+      course.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
       course.name.toLowerCase().includes(searchQuery.toLowerCase());
     return !isEnrolled && matchesSearch;
   });
 
-  const handleCreateCourse = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (courseName.trim()) {
-      // Generate a unique course ID
-      const courseId = `COURSE${enrolledCourses.length + 1}`;
-      const newCourse: EnrolledCourse = {
-        id: courseId,
-        code: courseCode,
-        name: courseName,
-        semester: selectedSemester.charAt(0).toUpperCase() + selectedSemester.slice(1),
-        year: selectedYear,
-      };
-      setEnrolledCourses([...enrolledCourses, newCourse]);
-      setCourseCode('');
-      setCourseName('');
-      setSelectedSemester('fall');
-      setSelectedYear('2026');
-    }
-  };
-  // const handleCreateCourse = async (e: React.FormEvent) => {
-  //   if (!courseName.trim() || !courseCode.trim() || !selectedYear || !selectedSemester) {
-  //     alert("Please fill in all fields");
-  //     return;
-  //   }
-  //   try {
-  //     // 2. The Fetch Call to your Ngrok/Flask backend
-  //     alert("began fetch");
-  //     const response = await fetch('https://unliquescent-helen-snowier.ngrok-free.dev/create_course', {
-  //       method: 'POST',
-  //       headers: { 'Content-Type': 'application/json' },
-  //       body: JSON.stringify({
-  //         course_name: courseName,
-  //         year: parseInt(selectedYear),   
-  //         semester: selectedSemester.charAt(0).toUpperCase() + selectedSemester.slice(1),
-  //         course_code: courseCode,        
-  //       }),
-  //     });
-
-  //     alert("awaiting response");
-  //     const result = await response.json();
-  //     console.log(result);
-  //     alert("recieved response");
-
-  //     if (!response.ok) {
-  //       alert("Failed to save course to database");
-  //       return;
-  //     }
-
-  //     const newCourse = {
-  //       id: result.course_id ? result.course_id.toString() : courseCode,
+  // const handleCreateCourse = (e: React.FormEvent) => {
+  //   e.preventDefault();
+  //   if (courseName.trim()) {
+  //     // Generate a unique course ID
+  //     const courseId = `COURSE${enrolledCourses.length + 1}`;
+  //     const newCourse: EnrolledCourse = {
+  //       id: courseId,
   //       code: courseCode,
   //       name: courseName,
   //       semester: selectedSemester.charAt(0).toUpperCase() + selectedSemester.slice(1),
   //       year: selectedYear,
   //     };
-
   //     setEnrolledCourses([...enrolledCourses, newCourse]);
-
   //     setCourseCode('');
   //     setCourseName('');
   //     setSelectedSemester('fall');
   //     setSelectedYear('2026');
-      
-  //   } catch (err) {
-  //     console.error("Connection Error:", err);
-  //     alert("Network error: Could not reach the server.");
   //   }
   // };
+  const handleCreateCourse = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!courseName.trim() || !courseCode.trim()) {
+      alert("Fill all fields");
+      return;
+    }
+
+    try {
+      const response = await fetch("https://unliquescent-helen-snowier.ngrok-free.dev//create_course", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          course_name: courseName,
+          course_code: courseCode,
+          semester: selectedSemester.charAt(0).toUpperCase() + selectedSemester.slice(1),
+          year: parseInt(selectedYear),
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        console.error(result);
+        alert("Failed to create course");
+        return;
+      }
+
+      const newCourse = {
+        id: result.course_id.toString(),
+        code: courseCode,
+        name: courseName,
+        semester: selectedSemester,
+        year: selectedYear,
+      };
+
+      setEnrolledCourses([...enrolledCourses, newCourse]);
+
+    } catch (err) {
+      console.error(err);
+      alert("Server error");
+    }
+  };
 
   const handleJoinCourse = (course: Course) => {
     const newCourse: EnrolledCourse = {
       id: course.id,
-      code: course.id,
+      code: course.code,
       name: course.name,
       semester: course.semester,
       year: course.year,
@@ -279,7 +292,7 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
                       </div>
                       <div className="flex gap-2">
                         <button
-                          onClick={() => onCourseSelect(course.id)}
+                          onClick={() => onCourseSelect(course.code)}
                           className="flex-1 bg-[#cc0000] text-[#fffdde] px-4 py-2 rounded-lg font-semibold hover:bg-[#dd1111] transition-colors"
                         >
                           View Course
@@ -443,7 +456,7 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
                     >
                       <div className="flex items-start justify-between gap-4">
                         <div className="flex-1">
-                          <h3 className="font-bold text-[#cc0000] text-lg">{course.id}</h3>
+                          <h3 className="font-bold text-[#cc0000] text-lg">{course.code}</h3>
                           <p className="text-[#1a1a1a] font-medium mb-2">{course.name}</p>
                           <div className="flex items-center gap-2 text-sm text-[#1a1a1a]/70">
                             <Calendar size={14} />

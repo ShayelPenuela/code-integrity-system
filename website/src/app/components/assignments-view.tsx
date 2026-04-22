@@ -25,7 +25,6 @@ const generateCode = () => {
 export function AssignmentsView({ selectedCourse, selectedAssignment }: AssignmentsViewProps) {
   const [assignments, setAssignments] = useState<any[]>([]);
 
-useEffect(() => {
   const fetchAssignments = async () => {
     try {
       const response = await fetch(
@@ -35,10 +34,10 @@ useEffect(() => {
       const data = await response.json();
 
       const formatted = data.map((a: any) => ({
-        id: a.assignment_id?.toString() || a.id,
+        id: a.assignment_id?.toString(),
         name: a.assignment_name,
         code: a.assignment_key,
-        allowedFiles: [a.file_type], // wrap in array
+        allowedFiles: [a.file_type],
         createdDate: a.created_at?.split("T")[0],
         dueDate: a.due_date,
       }));
@@ -49,8 +48,9 @@ useEffect(() => {
     }
   };
 
-  fetchAssignments();
-}, [selectedCourse]);
+  useEffect(() => {
+    fetchAssignments();
+  }, [selectedCourse]);
 
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [newAssignmentName, setNewAssignmentName] = useState('');
@@ -107,7 +107,7 @@ useEffect(() => {
         dueDate: newAssignmentDueDate,
         createdDate: new Date().toISOString().split('T')[0],
       };
-      setAssignments(prev => [...prev, newAssignment]);
+      await fetchAssignments(); // reuse your existing function
       
       setNewAssignmentName('');
       setSelectedFileType(null);

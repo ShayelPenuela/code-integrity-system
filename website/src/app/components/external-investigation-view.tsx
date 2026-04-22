@@ -28,7 +28,7 @@ export function ExternalInvestigationView({ selectedCourse, onReportReady }: Ext
   useEffect(() => {
     if (!selectedCourse) return;
 
-    fetch(apiUrl(`/assignments?course_id=${encodeURIComponent(selectedCourse)}`), { credentials: 'include' })
+    fetch(apiUrl(`/assignments?course_code=${encodeURIComponent(selectedCourse)}`), { credentials: 'include' })
       .then((res) => res.json())
       .then((data) => {
         const normalized = Array.isArray(data) ? data : [];

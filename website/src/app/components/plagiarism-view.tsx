@@ -26,22 +26,43 @@ export function PlagiarismView({ selectedCourse, selectedAssignment, onReportRea
   useEffect(() => {
     if (!selectedCourse) return;
 
-    fetch(apiUrl(`/assignments?course_id=${encodeURIComponent(selectedCourse)}`), { credentials: 'include' })
-      .then((res) => res.json())
-      .then((data) => {
-        const normalized = Array.isArray(data) ? data : [];
+    const loadAssignments = async () => {
+      try {
+        const res = await fetch(
+          apiUrl(`/assignments?course_code=${encodeURIComponent(selectedCourse)}`),
+          { credentials: 'include' }
+        );
+
+        const data = await res.json();
+
+        // ✅ handle BOTH formats: array OR {assignments: []}
+        const normalized = Array.isArray(data)
+          ? data
+          : data.assignments ?? [];
+
         setAssignments(normalized);
 
-        if (selectedAssignment && normalized.some((assignment: { assignment_key: string }) => assignment.assignment_key === selectedAssignment)) {
-          setAssignmentKey(selectedAssignment);
-        } else if (normalized.length > 0) {
-          setAssignmentKey(normalized[0].assignment_key);
+        // reset selection when course changes
+        if (normalized.length === 0) {
+          setAssignmentKey('');
+          return;
         }
-      })
-      .catch((err) => {
+
+        const match = normalized.find(
+          (a: { assignment_key: string }) =>
+            a.assignment_key === selectedAssignment
+        );
+
+        setAssignmentKey(match?.assignment_key ?? normalized[0].assignment_key);
+      } catch (err) {
         console.error('Failed to load assignments', err);
-      });
-  }, [selectedCourse, selectedAssignment]);
+        setAssignments([]);
+        setAssignmentKey('');
+      }
+    };
+
+  loadAssignments();
+}, [selectedCourse, selectedAssignment]);
 
   const handleStartComparison = async () => {
     if (!assignmentKey.trim()) {

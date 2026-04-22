@@ -20,7 +20,7 @@ export function TeacherPortal({ onSignOut, onBack }: TeacherPortalProps) {
   const [selectedAssignment, setSelectedAssignment] = useState('1');
   const [comparisonReport, setComparisonReport] = useState<ComparisonReport | null>(null);
 
-  const [courses, setCourses] = useState<{ id: string; name: string }[]>([]);
+  const [courses, setCourses] = useState<{ id: string; name: string; code: string }[]>([]);
 
   const tabs = [
     { id: 'plagiarism' as TabType, label: 'Plagiarism Detection', icon: Shield },
@@ -38,7 +38,7 @@ export function TeacherPortal({ onSignOut, onBack }: TeacherPortalProps) {
 
         // Optional: auto-select first course
         if (data.length > 0) {
-          setSelectedCourse(data[0].id);
+          setSelectedCourse(data[0].code);
         }
       })
       .catch(err => {
@@ -76,11 +76,10 @@ export function TeacherPortal({ onSignOut, onBack }: TeacherPortalProps) {
           <select
             value={selectedCourse}
             onChange={(e) => setSelectedCourse(e.target.value)}
-            className="bg-[#fffdde] text-[#1a1a1a] px-4 py-2 rounded border-none outline-none cursor-pointer"
           >
             {courses.map((course) => (
-              <option key={course.id} value={course.id}>
-                {course.name}
+              <option key={course.id} value={course.code}>
+                {course.code} {/* or `${course.code} - ${course.name}` */}
               </option>
             ))}
           </select>

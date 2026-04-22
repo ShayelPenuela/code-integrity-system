@@ -1162,10 +1162,10 @@ def create_course():
     cursor = conn.cursor()
 
     cursor.execute("""
-        INSERT INTO [dbo].[Course] (course_code, course_name, semester, year)
-        OUTPUT INSERTED.course_code
-        VALUES (?, ?, ?, ?)
-    """, course_code, course_name, semester, year)
+    INSERT INTO [dbo].[Course] (course_code, course_name, semester, year)
+    OUTPUT INSERTED.course_id
+    VALUES (?, ?, ?, ?)
+""", (course_code, course_name, semester, year))
 
     course_id = cursor.fetchone()[0]
     conn.commit()
@@ -1184,11 +1184,12 @@ def get_courses():
     courses = []
     for row in rows:
         courses.append({
-            "id": str(row[0]),
+            "id": str(row[0]),              # still needed internally
+            "code": row[1],                # ✅ ADD THIS
             "name": row[2],
             "semester": row[3],
             "year": str(row[4]),
-            "instructor": "N/A"  # optional
+            "instructor": "N/A"
         })
 
     return jsonify(courses)
