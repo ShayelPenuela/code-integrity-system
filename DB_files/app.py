@@ -645,7 +645,8 @@ def create_assignment():
     assignment_key = data.get("assignment_key")
     created_at = data.get("created_at")
     file_type = data.get("file_type")
-    course_id = data.get("course_id") # want to pull selectedCourse from assignments-view.tsx
+    course_code = data.get("course_code") # want to pull selectedCourse from assignments-view.tsx
+    due_date = data.get("due_date")
 
     if not assignment_name:
         return jsonify({"error": "Please enter a name for the assignment"}), 400
@@ -653,6 +654,8 @@ def create_assignment():
         return jsonify({"error": "assignment_key is required"}), 400
     if not file_type:
         return jsonify({"error2": "Please select a file type"}), 400
+    if not due_date:
+        return jsonify({"error2": "Please select a due date"}), 400
 
     conn = None
     cursor = None
@@ -663,15 +666,15 @@ def create_assignment():
 
         try:
             cursor.execute("""
-                INSERT INTO [dbo].[Assignment] (assignment_name, assignment_key, created_at, file_type, course_id)
-                VALUES (?, ?, ?, ?, ?)
-            """, (assignment_name, assignment_key, created_at, file_type, course_id))
+                INSERT INTO [dbo].[Assignment] (assignment_name, assignment_key, created_at, file_type, course_code, due_date)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (assignment_name, assignment_key, created_at, file_type, course_code, due_date))
         except Exception:
-            # Compatibility path for Assignment tables without course_id.
+            # Compatibility path for Assignment tables without course_code.
             cursor.execute("""
-                INSERT INTO [dbo].[Assignment] (assignment_name, assignment_key, created_at, file_type)
-                VALUES (?, ?, ?, ?)
-            """, (assignment_name, assignment_key, created_at, file_type))
+                INSERT INTO [dbo].[Assignment] (assignment_name, assignment_key, created_at, file_type, due_date)
+                VALUES (?, ?, ?, ?, ?)
+            """, (assignment_name, assignment_key, created_at, file_type, due_date))
 
         conn.commit()
 
@@ -687,7 +690,8 @@ def create_assignment():
             "assignment_key": assignment_key,
             "created_at": created_at,
             "file_type": file_type,
-            "course_id": course_id,
+            "due_date": due_date,
+            "course_code": course_code,
             "stored_in": "local_fallback",
             "db_error": str(e),
         }
@@ -1110,17 +1114,17 @@ def export_repository():
 
 @app.route("/assignments", methods=["GET"])
 def get_assignments():
-    course_id = request.args.get("course_id")
+    course_code = request.args.get("course_code")
 
     conn = get_connection()
     cursor = conn.cursor()
 
     try:
         cursor.execute("""
-            SELECT assignment_id, assignment_name, assignment_key, file_type, created_at
+            SELECT assignment_id, assignment_name, assignment_key, file_type, created_at, due_date
             FROM [dbo].[Assignment]
-            WHERE course_id = ?
-        """, (course_id,))
+            WHERE course_code = ?
+        """, (course_code,))
 
         rows = cursor.fetchall()
 
@@ -1131,7 +1135,8 @@ def get_assignments():
                 "assignment_name": row[1],
                 "assignment_key": row[2],
                 "file_type": row[3],
-                "created_at": row[4].isoformat() if row[4] else None
+                "created_at": row[4].isoformat() if row[4] else None,
+                "due_date": row[5]
             })
 
         return jsonify(assignments), 200
