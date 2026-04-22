@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LogOut, FileText, Settings, ClipboardList, Shield, FlaskConical } from 'lucide-react';
+import { LogOut, FileText, Settings, ClipboardList, Shield, FlaskConical, ArrowLeft } from 'lucide-react';
 import { CodeComparisonView } from '@/app/components/code-comparison-view';
 import { AssignmentsView } from '@/app/components/assignments-view';
 import { ClassSettings } from '@/app/components/class-settings';
@@ -9,11 +9,12 @@ import { ComparisonReport } from '@/app/types/comparison';
 
 interface TeacherPortalProps {
   onSignOut: () => void;
+  onBack: () => void;
 }
 
 type TabType = 'plagiarism' | 'external' | 'comparison' | 'assignments' | 'settings';
 
-export function TeacherPortal({ onSignOut }: TeacherPortalProps) {
+export function TeacherPortal({ onSignOut, onBack }: TeacherPortalProps) {
   const [activeTab, setActiveTab] = useState<TabType>('plagiarism');
   const [selectedCourse, setSelectedCourse] = useState('CS103');
   const [selectedAssignment, setSelectedAssignment] = useState('1');
@@ -46,6 +47,15 @@ export function TeacherPortal({ onSignOut }: TeacherPortalProps) {
             Sign Out
           </button>
         </div>
+
+        {/* Back button */}
+        <button
+          onClick={onBack}
+          className="flex items-center gap-2 text-[#fffdde] hover:text-[#fffdde]/80 mb-8 transition-colors"
+        >
+          <ArrowLeft size={20} />
+          <span>Back to Portal</span>
+        </button>
 
         {/* Course Selector */}
         <div className="flex items-center gap-4">

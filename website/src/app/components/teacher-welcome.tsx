@@ -171,7 +171,7 @@ export function TeacherWelcome({ onCourseSelect, teacherName, onSignOut }: Teach
       <div className="bg-[#6D0808] px-6 py-8 border-b border-[#ee2222] rounded-b-[40px]">
         <div className="relative max-w-6xl mx-auto">
           <div className="text-center">
-            <h1 className="text-3xl font-bold text-[#fffdde] mb-2">Welcome, {teacherName}!</h1>
+            <h1 className="text-3xl font-bold text-[#fffdde] mb-2">Welcome!</h1>
             <p className="text-[#fffdde]/80">Select a course to access the Teacher Portal</p>
           </div>
           <button

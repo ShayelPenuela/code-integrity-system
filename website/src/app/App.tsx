@@ -78,6 +78,7 @@ export default function App() {
         <TeacherPortal 
           courseId={selectedCourseId} // Pass the ID as a prop
           onSignOut={handleSignOut} 
+          onBack={handleTeacherAuthenticated}
         />
       )}
       
